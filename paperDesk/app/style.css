@@ -931,3 +931,34 @@ button:active:not(:disabled) {
   color: var(--blue700);
   white-space: nowrap;
 }
+#toss-live {
+  padding: 8px 12px;
+  background: var(--blue50);
+  border-radius: 12px;
+  color: var(--blue700);
+  white-space: nowrap;
+}
+#paper-account-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 13px;
+}
+#paper-account {
+  flex: 1;
+  min-width: 0;
+}
+#paper-new {
+  color: var(--blue700);
+  white-space: nowrap;
+}
+#toss-keys input,
+#paper-form input {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  margin: 5px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

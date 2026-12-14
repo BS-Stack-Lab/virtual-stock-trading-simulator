@@ -20,8 +20,9 @@
         >PaperDesk
       </div>
       <span class="label">미국 주식 연습장 · 가상 계좌</span>
-      <button id="toss-mode">토스 분봉 연습</button><button id="toss-next" hidden>1분 진행</button
-      ><span id="clock"></span><span id="mode"></span>
+      <button id="toss-live">토스 API 연결</button><button id="toss-mode">토스 분봉 연습</button
+      ><button id="toss-next" hidden>1분 진행</button><span id="clock"></span
+      ><span id="mode"></span>
       <button id="settings">
         <svg viewBox="0 0 24 24">
           <path
@@ -92,6 +93,11 @@
       </section>
       <section id="ticket">
         <h2>모의 주문 <span id="ticker"></span></h2>
+        <div id="paper-account-controls" hidden>
+          <label for="paper-account">가상 계좌</label
+          ><select id="paper-account"></select
+          ><button type="button" id="paper-new">계좌 추가</button>
+        </div>
         <div id="side" class="switch">
           <button class="active">매수</button><button>매도</button>
         </div>
@@ -150,6 +156,41 @@
         <div id="records"></div>
       </section>
     </main>
+    <dialog id="toss-login">
+      <button class="close" aria-label="닫기">×</button>
+      <h2>토스증권 API 연결</h2>
+      <p>
+        토스증권 WTS에서 발급한 키를 입력하세요. 이 PC의 공인 IP는 허용 목록에 등록되어 있어야
+        합니다.
+      </p>
+      <form id="toss-keys" autocomplete="off">
+        <label for="toss-id">Client ID</label
+        ><input id="toss-id" type="password" required maxlength="1024" autocomplete="off" />
+        <label for="toss-secret">Client secret</label
+        ><input id="toss-secret" type="password" required maxlength="1024" autocomplete="off" />
+        <small id="toss-error" role="status"></small>
+        <button class="primary" id="toss-connect">1분봉 연결</button>
+      </form>
+    </dialog>
+    <dialog id="paper-create">
+      <button class="close" aria-label="닫기">×</button>
+      <h2>가상 계좌 추가</h2>
+      <form id="paper-form">
+        <label for="paper-name">계좌 이름</label
+        ><input id="paper-name" required maxlength="40" placeholder="예: 장기 투자 연습" />
+        <label for="paper-funds">시작 금액 (USD)</label
+        ><input
+          id="paper-funds"
+          type="number"
+          min="0"
+          max="999999999.99"
+          step="0.01"
+          value="10000"
+          required
+        />
+        <button class="primary">계좌 만들기</button>
+      </form>
+    </dialog>
     <dialog id="login">
       <button class="close" aria-label="닫기">×</button>
       <h2>한국투자증권 시세 연결</h2>

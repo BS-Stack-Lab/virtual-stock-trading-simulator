@@ -16,14 +16,43 @@ const {
 const { demoHistory, demoTick } = require('./demo.cjs');
 const kis = require('./kis.cjs');
 const tossOrders = require('./tossOrders.cjs');
+const paperAccounts = require('./paperAccounts.cjs');
+const tossMarket = require('./tossMarket.cjs');
 let isToss = false;
+let tossSource = 'fixture';
+let tossId = 'toss';
+let connectingToss = false;
+function persistAccounts(next) {
+  if (failed) throw Error('PERSIST_FAILED');
+  try {
+    writeAccounts(next);
+  } catch {
+    throw Error('PERSIST_FAILED');
+  }
+  accounts = next;
+}
+function switchTossAccount(id, created) {
+  const nextAccount = created ?? paperAccounts.find(accounts, id);
+  if (!nextAccount || nextAccount.source !== tossSource) throw Error('INVALID_ACCOUNT');
+  if (id === tossId && !created) return;
+  let next = accounts;
+  if (account && isToss && account.orders.some((o) => o.state === 'pending')) {
+    const prior = structuredClone(account);
+    tossOrders.cancelPending(prior);
+    next = paperAccounts.replace(next, prior);
+  }
+  next = paperAccounts.replace(next, nextAccount);
+  persistAccounts({ ...next, tossSelected: { ...next.tossSelected, [tossSource]: id } });
+  tossId = id;
+  account = nextAccount;
+  toss.invalidate();
+}
+
 const toss = require('./tossSession.cjs').createSession({
-  getAccount: () => accounts.toss,
+  getAccount: () => paperAccounts.find(accounts, tossId),
   commit(next) {
-    if (failed) throw Error('PERSIST_FAILED');
-    const updated = { ...accounts, toss: next };
-    writeAccounts(updated);
-    accounts = updated;
+    if (next.id !== tossId) throw Error('INVALID_ACCOUNT');
+    persistAccounts(paperAccounts.replace(accounts, next));
     if (isToss) account = next;
   },
   selected: () => selected,
@@ -144,13 +173,26 @@ async function loadHistory() {
   }
   loading = false;
 }
-function changeMode(source, useToss = false) {
+function changeMode(source, useToss = false, provider = 'fixture') {
+  const list = useToss ? paperAccounts.list(accounts).filter((a) => a.source === provider) : [];
+  let nextAccount = list.find((a) => a.id === accounts.tossSelected[provider]) ?? list[0];
+  if (useToss && !nextAccount) {
+    nextAccount = paperAccounts.create(
+      { name: '기본 시세 연습 계좌', initialUsd: '10000' },
+      provider,
+    );
+    persistAccounts(paperAccounts.replace(accounts, nextAccount));
+  }
   if (isToss) toss.stop();
+  if (!isToss && account) closeOrders(account, '모드 전환');
   isToss = useToss;
+  if (isToss) {
+    tossSource = provider;
+    tossId = nextAccount.id;
+  }
   feed?.stop();
-  if (account && account !== accounts.toss) closeOrders(account, '모드 전환');
   feed = source;
-  account = isToss ? accounts.toss : feed ? accounts.kis : accounts.demo;
+  account = isToss ? paperAccounts.find(accounts, tossId) : feed ? accounts.kis : accounts.demo;
   feedStatus = feed ? '연결 중' : '데모 시세';
   const now = Date.now();
   stocks = Object.fromEntries(
@@ -176,7 +218,15 @@ function snapshot() {
   const now = Date.now();
   return {
     mode: isToss ? 'toss' : feed ? 'kis' : 'demo',
-    toss: isToss ? toss.snapshot() : null,
+    toss: isToss
+      ? {
+          ...toss.snapshot(),
+          accounts: paperAccounts
+            .list(accounts)
+            .filter((a) => a.source === tossSource)
+            .map(({ id, name }) => ({ id, name })),
+        }
+      : null,
     feedStatus,
     watch: [...watch],
     selected,
@@ -203,6 +253,17 @@ function send() {
 async function action(type, payload) {
   if (type === 'toss-next') {
     if (isToss) await toss.refresh(true);
+  } else if (type === 'toss-create' || type === 'toss-select') {
+    if (!isToss) return '토스 연습 모드에서 계좌를 선택하세요.';
+    if (type === 'toss-create') {
+      let created;
+      try {
+        created = paperAccounts.create(payload, tossSource);
+      } catch {
+        return '계좌 이름과 시작 금액을 확인하세요.';
+      }
+      switchTossAccount(created.id, created);
+    } else switchTossAccount(payload);
   } else if (type === 'add') {
     const entry = index.get(payload);
     if (!entry) return '목록을 다시 확인하세요.';
@@ -222,7 +283,7 @@ async function action(type, payload) {
   } else if (type === 'remove') {
     if (watch.size <= 1) return '한 종목 이상 남겨주세요.';
     if (
-      [accounts.demo, accounts.kis, accounts.toss].some(
+      [accounts.demo, accounts.kis, ...paperAccounts.list(accounts)].some(
         (a) => a.positions[payload] || a.orders.some((o) => isOpen(o) && o.symbol === payload),
       )
     )
@@ -234,7 +295,7 @@ async function action(type, payload) {
     delete stocks[payload];
     select(selected === payload ? [...watch][0] : selected);
   } else if (type === 'connect') {
-    if (connecting) return '이미 연결 중입니다.';
+    if (connecting || connectingToss) return '이미 연결 중입니다.';
     connecting = true;
     try {
       const source = await kis.connect(payload, {
@@ -253,7 +314,7 @@ async function action(type, payload) {
     } finally {
       connecting = false;
     }
-  } else if (type === 'demo' && !connecting) changeMode(null);
+  } else if (type === 'demo' && !connecting && !connectingToss) changeMode(null);
   else if (type === 'select' && STOCKS.some((s) => s.symbol === payload)) select(payload);
   else if (type === 'order' || type === 'cancel') {
     if (failed || isToss || payload.mode !== (feed ? 'kis' : 'demo'))
@@ -288,8 +349,8 @@ function boot() {
     accounts = fs.existsSync(file)
       ? JSON.parse(fs.readFileSync(file, 'utf8'))
       : { demo: emptyAccount(), kis: emptyAccount() };
-    accounts.toss ??= tossOrders.newAccount();
-    tossOrders.cancelPending(accounts.toss);
+    paperAccounts.initialize(accounts);
+    for (const item of paperAccounts.list(accounts)) tossOrders.cancelPending(item);
     for (const a of [accounts.demo, accounts.kis]) {
       if (!Number.isSafeInteger(a.cash) || !a.positions || !Array.isArray(a.orders)) throw Error();
       closeOrders(a, '앱 종료');
@@ -317,7 +378,7 @@ function boot() {
         /* offline catalog */
       });
   if (accounts.watchlist?.length) STOCKS.splice(0, STOCKS.length, ...accounts.watchlist);
-  for (const a of [accounts.kis, accounts.demo, accounts.toss])
+  for (const a of [accounts.kis, accounts.demo, ...paperAccounts.list(accounts)])
     for (const symbol of Object.keys(a.positions)) {
       if (!STOCKS.some((s) => s.symbol === symbol))
         STOCKS.push(
@@ -376,11 +437,45 @@ function boot() {
   const handlers = {
     ...toss.handlers,
     'market:connect': async (input) => {
-      if (input?.provider !== 'toss-fixture' || connecting)
+      if (!['toss-fixture', 'toss-live'].includes(input?.provider) || connecting || connectingToss)
         return { success: false, data: null, error: { code: 'AUTH_FAILED' } };
-      changeMode(null, true);
-      await toss.start();
-      return { success: true, data: { status: 'fixture' }, error: null };
+      connectingToss = true;
+      let controller;
+      try {
+        if (input.provider === 'toss-fixture') {
+          changeMode(null, true);
+          await toss.start();
+          return { success: true, data: { status: 'fixture' }, error: null };
+        }
+        if (
+          ![input.clientId, input.clientSecret].every(
+            (value) => typeof value === 'string' && value.length > 0 && value.length <= 1024,
+          )
+        )
+          return { success: false, data: null, error: { code: 'AUTH_FAILED' } };
+        controller = new AbortController();
+        const client = tossMarket.createClient(
+          tossMarket.liveTransport(controller.signal),
+          Date.now,
+          {
+            clientId: input.clientId,
+            clientSecret: input.clientSecret,
+          },
+        );
+        await client.authenticate();
+        changeMode(null, true, 'live');
+        await toss.start({ client, controller });
+        return { success: true, data: { status: 'live' }, error: null };
+      } catch (error) {
+        controller?.abort();
+        if (error.message === 'PERSIST_FAILED') throw error;
+        const code = ['AUTH_FAILED', 'RATE_LIMITED'].includes(error.message)
+          ? error.message
+          : 'DATA_UNAVAILABLE';
+        return { success: false, data: null, error: { code } };
+      } finally {
+        connectingToss = false;
+      }
     },
   };
   for (const [channel, handler] of Object.entries(handlers))
@@ -404,6 +499,9 @@ function boot() {
   win.loadFile(join(__dirname, 'index.html'));
   setInterval(demo, 1800);
   setInterval(send, 500);
+  setInterval(() => {
+    if (isToss && tossSource === 'live') void toss.refresh();
+  }, 15000);
   app.on('before-quit', () => {
     feed?.stop();
     if (isToss) {

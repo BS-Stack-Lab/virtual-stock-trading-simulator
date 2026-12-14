@@ -1,5 +1,7 @@
 const market = require('./tossMarket.cjs');
 const orders = require('./tossOrders.cjs');
+const { usSession } = require('./usSession.cjs');
+const FIXTURE_SESSION = { open: market.OPEN, close: market.CLOSE };
 const errors = new Set([
   'AUTH_FAILED',
   'RATE_LIMITED',
@@ -7,6 +9,7 @@ const errors = new Set([
   'INVALID_ORDER',
   'ORDER_CLOSED',
   'PERSIST_FAILED',
+  'MARKET_CLOSED',
 ]);
 
 const brokerSymbol = (instrumentId) => instrumentId.replace('/', '.');
@@ -17,6 +20,8 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     page,
     symbol,
     busy,
+    live = false,
+    controller,
     generation = 0;
   let status = '대기';
   const external = async (callback) => {
@@ -40,7 +45,9 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     busy = true;
     const epoch = generation;
     const instrument = selected();
-    if (advance) clock = Math.min(clock + market.MINUTE, market.CLOSE);
+    const accountId = getAccount().id;
+    if (live) clock = Date.now();
+    else if (advance) clock = Math.min(clock + market.MINUTE, market.CLOSE);
     const time = clock;
     try {
       const due = [
@@ -51,18 +58,26 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         ),
       ];
       const pages = new Map();
+      const failures = new Map();
       for (const id of new Set([instrument, ...due])) {
         if (epoch !== generation) return;
-        pages.set(id, await source.candles(brokerSymbol(id), undefined, 200));
+        try {
+          pages.set(id, await source.candles(brokerSymbol(id), undefined, 200));
+        } catch (error) {
+          failures.set(id, error);
+        }
       }
-      if (epoch !== generation || !active()) return;
+      if (epoch !== generation || !active() || accountId !== getAccount().id) return;
       change((account) =>
-        due.map((id) => orders.settle(account, id, pages.get(id).bars, time)).some(Boolean),
+        due.map((id) => orders.settle(account, id, pages.get(id)?.bars ?? [], time)).some(Boolean),
       );
+      if (failures.has(instrument)) throw failures.get(instrument);
       const data = pages.get(instrument);
-      page = data;
+      page = live
+        ? { ...data, source: 'toss-candle-live', bars: data.bars.filter((bar) => bar.end <= time) }
+        : data;
       symbol = instrument;
-      status = data.bars.length ? '합성 데이터' : '분봉 없음';
+      status = data.bars.length ? (live ? '실제 1분봉' : '합성 데이터') : '분봉 없음';
     } catch (error) {
       if (epoch === generation) status = error.message;
     } finally {
@@ -73,13 +88,15 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       }
     }
   }
-  return {
-    async start() {
+  const sessionApi = {
+    async start(connection) {
       generation++;
       busy = false;
-      clock = market.OPEN + 90 * market.MINUTE;
+      live = !!connection;
+      controller = connection?.controller;
+      clock = live ? Date.now() : market.OPEN + 90 * market.MINUTE;
       page = undefined;
-      client = market.createClient(market.fixtureTransport(() => clock));
+      client = connection?.client ?? market.createClient(market.fixtureTransport(() => clock));
       await client.authenticate();
       await refresh();
     },
@@ -87,11 +104,32 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       if (getAccount().orders.some((o) => o.state === 'pending')) change(orders.cancelPending);
       generation++;
       busy = false;
+      controller?.abort();
+      controller = undefined;
       client = undefined;
     },
     refresh,
+    invalidate() {
+      generation++;
+      busy = false;
+      void refresh();
+    },
     snapshot() {
-      return { clock, status, page: symbol === selected() ? page : null };
+      const currentPage = symbol === selected() ? page : null;
+      const now = live ? Date.now() : clock;
+      const session = live ? usSession(now) : FIXTURE_SESSION;
+      const eligible = Math.floor(now / market.MINUTE) * market.MINUTE + market.MINUTE;
+      const last = currentPage?.bars.at(-1);
+      const canTrade =
+        !!session &&
+        now >= session.open &&
+        eligible < session.close &&
+        !!last &&
+        (!live ||
+          (last.time >= session.open &&
+            now - last.end <= 3 * market.MINUTE &&
+            status === '실제 1분봉'));
+      return { clock: now, status, live, canTrade, page: currentPage };
     },
     handlers: {
       'market:candles': (input) =>
@@ -115,14 +153,29 @@ function createSession({ getAccount, commit, selected, active, publish }) {
           if (
             !active() ||
             input?.instrumentId !== selected() ||
+            input.accountId !== getAccount().id ||
             !/^[A-Z][A-Z0-9.-]*$/.test(brokerSymbol(input.instrumentId))
           )
             throw Error('INVALID_ORDER');
-          return change((account) => orders.submit(account, input, clock));
+          const now = live ? Date.now() : clock;
+          if (
+            live &&
+            !sessionApi.snapshot().canTrade &&
+            !getAccount().orders.some((o) => o.requestId === input.requestId)
+          )
+            throw Error('MARKET_CLOSED');
+          return change((account) =>
+            orders.submit(account, input, now, live ? usSession(now) : FIXTURE_SESSION),
+          );
         }),
       'paper:cancel': (input) =>
         external(() => {
-          if (!active() || typeof input?.orderId !== 'string') throw Error('ORDER_CLOSED');
+          if (
+            !active() ||
+            typeof input?.orderId !== 'string' ||
+            input.accountId !== getAccount().id
+          )
+            throw Error('ORDER_CLOSED');
           return change((account) => orders.cancel(account, input.orderId));
         }),
       'paper:snapshot': () =>
@@ -139,5 +192,6 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         }),
     },
   };
+  return sessionApi;
 }
 module.exports = { createSession };

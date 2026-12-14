@@ -121,10 +121,11 @@ function renderPortfolio() {
       '<b class="' + tone(value - p.cost) + '">' + signed(value - p.cost) + '</b>',
     ];
   });
-  const pnl = net - 100000000 - a.realized;
+  const initial = a.cashEntries?.[0]?.deltaUnits ?? 100000000;
+  const pnl = net - initial - a.realized;
   $('total').textContent = dollars(net);
-  $('return').textContent = rate((net / 100000000 - 1) * 100) || '시세 대기';
-  $('return').className = tone(net - 100000000);
+  $('return').textContent = initial === 0 ? '—' : rate((net / initial - 1) * 100) || '시세 대기';
+  $('return').className = tone(net - initial);
   $('cash').textContent = dollars(state.funds.cash);
   $('unrealized').textContent = signed(pnl);
   $('unrealized').className = tone(pnl);
@@ -208,7 +209,7 @@ function renderOrder() {
   $('estimate').textContent = dollars($('qty').valueAsNumber * unitPrice());
   $('submit').textContent = stock.symbol + (isBuy ? ' 모의 매수하기' : ' 모의 매도하기');
   $('submit').className = isBuy ? '' : 'sell';
-  $('submit').disabled = (!toss && !b) || state.failed || (toss && !state.toss.page?.bars.length);
+  $('submit').disabled = (!toss && !b) || state.failed || (toss && !state.toss.canTrade);
 }
 function chart() {
   if (stock) window.drawChart(stock, interval, isLine, cursor);
@@ -227,8 +228,21 @@ function render(next) {
   }
   const live = state.mode === 'kis';
   const toss = state.mode === 'toss';
-  $('toss-mode').hidden = toss;
-  $('toss-next').hidden = !toss;
+  $('toss-mode').hidden = toss && !state.toss.live;
+  $('toss-live').hidden = toss && state.toss.live;
+  $('paper-account-controls').hidden = !toss;
+  if (toss) {
+    const menu = $('paper-account');
+    const list = state.toss.accounts;
+    if (
+      menu.options.length !== list.length ||
+      list.some((item, i) => menu.options[i]?.value !== item.id)
+    )
+      menu.replaceChildren(...list.map((item) => new Option(item.name, item.id)));
+    menu.value = state.account.id;
+  }
+
+  $('toss-next').hidden = !toss || state.toss.live;
   if (toss && isLimit) {
     isLimit = false;
     $('limit').disabled = true;
@@ -255,8 +269,10 @@ function render(next) {
   $('price').textContent = dollars(price(stock));
   $('change').textContent = toss
     ? stock.bars.length
-      ? '합성 · 최신 봉 ' + time.format(stock.bars.at(-1).end) + ' ET'
-      : '합성 분봉 대기'
+      ? (state.toss.live ? '토스증권 · 최신 봉 ' : '합성 · 최신 봉 ') +
+        time.format(stock.bars.at(-1).end) +
+        ' ET'
+      : '분봉 대기'
     : rate(stock.rate) || stock.history || '최근 분봉';
   $('change').className = tone(stock.rate);
   renderList();
@@ -323,7 +339,7 @@ $('records').onclick = async (e) => {
   const { symbol, cancel } = e.target.dataset;
   if (symbol) action('select', symbol);
   if (cancel && state.mode === 'toss') {
-    const result = await window.desk.cancelPaper({ orderId: cancel });
+    const result = await window.desk.cancelPaper({ orderId: cancel, accountId: state.account.id });
     return notify(result.success ? '주문을 취소했어요' : paperError(result.error.code));
   }
   if (cancel)
@@ -391,10 +407,11 @@ Array.from($('percent').children).forEach(
 function paperError(code) {
   return (
     {
+      MARKET_CLOSED: '정규장과 최신 확정 분봉을 확인하세요.',
       INVALID_ORDER: '주문 수량과 연습 세션 시간을 확인하세요.',
       ORDER_CLOSED: '이미 처리된 주문이에요.',
       PERSIST_FAILED: '기록 저장에 실패했어요.',
-      AUTH_FAILED: '합성 시세 연결에 실패했어요.',
+      AUTH_FAILED: '인증에 실패했어요. 키와 허용 IP를 확인하세요.',
       DATA_UNAVAILABLE: '분봉을 불러올 수 없어요.',
       RATE_LIMITED: '잠시 후 다시 시도하세요.',
     }[code] ?? '처리 중 오류가 발생했어요.'
@@ -409,12 +426,52 @@ $('toss-mode').onclick = async () => {
     $('toss-mode').disabled = false;
   }
 };
+$('toss-live').onclick = () => {
+  $('toss-error').textContent = '';
+  $('toss-login').showModal();
+};
+$('toss-login').onclose = () => $('toss-keys').reset();
+$('toss-keys').onsubmit = async (event) => {
+  event.preventDefault();
+  const button = $('toss-connect');
+  if (button.disabled) return;
+  button.disabled = true;
+  const request = window.desk.marketConnect({
+    provider: 'toss-live',
+    clientId: $('toss-id').value.trim(),
+    clientSecret: $('toss-secret').value.trim(),
+  });
+  $('toss-keys').reset();
+  try {
+    const result = await request;
+    if (result.success) $('toss-login').close();
+    else $('toss-error').textContent = paperError(result.error.code);
+  } finally {
+    button.disabled = false;
+  }
+};
+$('paper-new').onclick = () => $('paper-create').showModal();
+$('paper-account').onchange = async (event) => {
+  const error = await action('toss-select', event.target.value);
+  if (error) notify(error);
+};
+$('paper-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const error = await action('toss-create', {
+    name: $('paper-name').value,
+    initialUsd: $('paper-funds').value,
+  });
+  if (error) return notify(error);
+  $('paper-form').reset();
+  $('paper-create').close();
+};
 $('toss-next').onclick = () => action('toss-next');
 $('order').onsubmit = async (e) => {
   e.preventDefault();
   if (state.mode === 'toss') {
     const result = await window.desk.submitPaper({
       requestId: crypto.randomUUID(),
+      accountId: state.account.id,
       instrumentId: stock.symbol,
       side: isBuy ? 'buy' : 'sell',
       qty: $('qty').valueAsNumber,
