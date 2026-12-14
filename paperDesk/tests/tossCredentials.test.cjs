@@ -1,0 +1,42 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
+const { createCredentialStore } = require('../app/tossCredentials.cjs');
+test('연결 키는 계좌 파일과 분리해 암호화하고 재시작 후 복호화할 수 있다', async () => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'paperdesk-vault-'));
+  const path = join(directory, 'toss-connection.enc');
+  const key = randomBytes(32),
+    iv = randomBytes(16);
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (plain) => {
+      const cipher = createCipheriv('aes-256-ctr', key, iv);
+      return Buffer.concat([cipher.update(plain), cipher.final()]);
+    },
+    decryptStringAsync: async (bytes) => {
+      const decipher = createDecipheriv('aes-256-ctr', key, iv);
+      return {
+        result: Buffer.concat([decipher.update(bytes), decipher.final()]).toString(),
+        shouldReEncrypt: false,
+      };
+    },
+  };
+  const first = createCredentialStore(path, storage, 'darwin');
+  const creds = { clientId: 'test-id', clientSecret: 'fixture-secret' };
+  assert.equal(await first.remember(creds, () => false), false);
+  assert.equal(first.exists(), false);
+  await first.remember(creds, () => true);
+  assert.ok(!fs.readFileSync(path).includes(Buffer.from(creds.clientSecret)));
+  const restarted = createCredentialStore(path, storage, 'darwin');
+  assert.deepEqual(await restarted.read(), creds);
+  restarted.clear();
+  assert.equal(await restarted.read(), null);
+  await assert.rejects(
+    createCredentialStore(path, storage, 'linux').remember(creds, () => true),
+    /SECURE_STORAGE/,
+  );
+  fs.rmdirSync(directory);
+});

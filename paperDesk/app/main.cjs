@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, safeStorage } = require('electron');
 const { join } = require('node:path');
 const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -251,6 +251,7 @@ function demo() {
 function snapshot() {
   const now = Date.now();
   return {
+    tossConnection: { remembered: credentialStore.exists(), status: restoreStatus },
     mode: isToss ? 'toss' : feed ? 'kis' : 'demo',
     toss: isToss
       ? {
@@ -285,6 +286,16 @@ function send() {
   if (win && !win.isDestroyed()) win.webContents.send('state', snapshot());
 }
 async function action(type, payload) {
+  if (type === 'toss-forget') {
+    restoreEpoch++;
+    credentialStore.clear();
+    loginAttempt?.abort();
+    loginAttempt = undefined;
+    connectingToss = false;
+    if (isToss) changeMode(null, false, 'fixture', false);
+    restoreStatus = '저장된 토스 연결을 삭제했어요.';
+    return null;
+  }
   if (type === 'toss-create' || type === 'toss-select') {
     if (!isToss) return '토스 연습 모드에서 계좌를 선택하세요.';
     if (type === 'toss-create') {
@@ -375,8 +386,77 @@ async function action(type, payload) {
   }
   return null;
 }
+const { createCredentialStore, valid } = require('./tossCredentials.cjs');
+let credentialStore;
+let loginAttempt;
+let restoreStatus = '';
+async function connectToss(input, restore = false) {
+  const reject = (code) => ({ success: false, data: null, error: { code } });
+  if (input?.provider !== 'toss-live' || connecting || connectingToss || !valid(input))
+    return reject('AUTH_FAILED');
+  const controller = new AbortController();
+  loginAttempt = controller;
+  connectingToss = true;
+  const current = () => loginAttempt === controller && !controller.signal.aborted;
+  try {
+    const client = tossMarket.createClient(tossMarket.liveTransport(controller.signal), Date.now, {
+      clientId: input.clientId,
+      clientSecret: input.clientSecret,
+    });
+    await client.authenticate();
+    if (!current()) return reject('AUTH_FAILED');
+    changeMode(null, true, 'live', !restore);
+    await toss.start({ client, controller });
+    if (!current()) return reject('AUTH_FAILED');
+    let warning = null;
+    if (!restore) {
+      try {
+        if (input.remember === true) await credentialStore.remember(input, current);
+        else credentialStore.clear();
+      } catch {
+        warning = 'SECURE_STORAGE';
+      }
+    }
+    if (!current()) return reject('AUTH_FAILED');
+    restoreStatus = warning ? '연결됨 · 키 저장 실패' : '연결됨';
+    return { success: true, data: { status: 'live', warning }, error: null };
+  } catch (error) {
+    controller.abort();
+    if (error.message === 'PERSIST_FAILED') throw error;
+    return reject(
+      ['AUTH_FAILED', 'RATE_LIMITED'].includes(error.message) ? error.message : 'DATA_UNAVAILABLE',
+    );
+  } finally {
+    if (loginAttempt === controller) {
+      loginAttempt = undefined;
+      connectingToss = false;
+    }
+  }
+}
+async function restoreToss() {
+  if (!credentialStore.exists()) return;
+  const epoch = restoreEpoch;
+  restoreStatus = '저장된 연결 복원 중';
+  send();
+  try {
+    const secret = await credentialStore.read();
+    if (!secret || epoch !== restoreEpoch || connectingToss || connecting || isToss || feed) return;
+    const result = await connectToss({ ...secret, provider: 'toss-live' }, true);
+    if (epoch === restoreEpoch && !result.success)
+      restoreStatus = '자동 연결 실패 · 키, 허용 IP 또는 네트워크를 확인하세요.';
+  } catch {
+    if (epoch === restoreEpoch) restoreStatus = '저장된 키를 열 수 없어요. 다시 연결하세요.';
+  } finally {
+    send();
+  }
+}
+let restoreEpoch = 0;
 function boot() {
   file = join(app.getPath('userData'), 'practice-v1.json');
+  credentialStore = createCredentialStore(
+    join(app.getPath('userData'), 'toss-connection.enc'),
+    safeStorage,
+  );
   try {
     accounts = fs.existsSync(file)
       ? JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -489,42 +569,7 @@ function boot() {
   });
   const handlers = {
     ...toss.handlers,
-    'market:connect': async (input) => {
-      if (input?.provider !== 'toss-live' || connecting || connectingToss)
-        return { success: false, data: null, error: { code: 'AUTH_FAILED' } };
-      connectingToss = true;
-      let controller;
-      try {
-        if (
-          ![input.clientId, input.clientSecret].every(
-            (value) => typeof value === 'string' && value.length > 0 && value.length <= 1024,
-          )
-        )
-          return { success: false, data: null, error: { code: 'AUTH_FAILED' } };
-        controller = new AbortController();
-        const client = tossMarket.createClient(
-          tossMarket.liveTransport(controller.signal),
-          Date.now,
-          {
-            clientId: input.clientId,
-            clientSecret: input.clientSecret,
-          },
-        );
-        await client.authenticate();
-        changeMode(null, true, 'live');
-        await toss.start({ client, controller });
-        return { success: true, data: { status: 'live' }, error: null };
-      } catch (error) {
-        controller?.abort();
-        if (error.message === 'PERSIST_FAILED') throw error;
-        const code = ['AUTH_FAILED', 'RATE_LIMITED'].includes(error.message)
-          ? error.message
-          : 'DATA_UNAVAILABLE';
-        return { success: false, data: null, error: { code } };
-      } finally {
-        connectingToss = false;
-      }
-    },
+    'market:connect': (input) => connectToss(input),
   };
   for (const [channel, handler] of Object.entries(handlers))
     ipcMain.handle(channel, async (event, input) => {
@@ -546,7 +591,7 @@ function boot() {
         send();
       }
     });
-  win.loadFile(join(__dirname, 'index.html'));
+  win.loadFile(join(__dirname, 'index.html')).then(restoreToss);
   setInterval(demo, 1800);
   setInterval(send, 500);
   setInterval(() => {
