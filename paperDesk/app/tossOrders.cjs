@@ -1,0 +1,143 @@
+const { randomUUID } = require('node:crypto');
+const { emptyAccount } = require('./exchange.cjs');
+const { MINUTE, OPEN, CLOSE, SOURCE } = require('./tossMarket.cjs');
+
+function newAccount() {
+  const account = emptyAccount();
+  return {
+    ...account,
+    id: 'toss',
+    mode: 'toss-candle',
+    currency: 'USD',
+    fills: [],
+    cashEntries: [
+      { id: 'initial', deltaUnits: account.cash, kind: 'initial', createdAtUtc: Date.now() },
+    ],
+  };
+}
+const answer = (order) => ({
+  orderId: order.id,
+  status: order.state,
+  eligibleBarAt: order.eligibleBarAt,
+});
+
+function submit(account, request, now) {
+  const { requestId, instrumentId, side, qty } = request;
+  if (
+    typeof requestId !== 'string' ||
+    !/^[a-zA-Z0-9-]{1,80}$/.test(requestId) ||
+    !['buy', 'sell'].includes(side) ||
+    !Number.isSafeInteger(qty) ||
+    qty < 1 ||
+    qty > 100000
+  )
+    throw Error('INVALID_ORDER');
+  const existing = account.orders.find((order) => order.requestId === requestId);
+  if (existing) {
+    if (existing.symbol !== instrumentId || existing.side !== side || existing.qty !== qty)
+      throw Error('INVALID_ORDER');
+    return answer(existing);
+  }
+  const eligibleBarAt = Math.floor(now / MINUTE) * MINUTE + MINUTE;
+  if (now < OPEN || eligibleBarAt >= CLOSE) throw Error('INVALID_ORDER');
+  const order = {
+    id: randomUUID(),
+    requestId,
+    accountId: 'toss',
+    symbol: instrumentId,
+    side,
+    qty,
+    at: now,
+    acceptedAtUtc: now,
+    eligibleBarAt,
+    remaining: qty,
+    limit: 0,
+    amount: 0,
+    state: 'pending',
+  };
+  account.orders.push(order);
+  return answer(order);
+}
+
+function close(order, state, reason) {
+  order.state = state;
+  order.closed = reason;
+}
+
+function cancel(account, id) {
+  const order = account.orders.find((item) => item.id === id);
+  if (order?.state !== 'pending') throw Error('ORDER_CLOSED');
+  close(order, 'canceled', '취소');
+  return answer(order);
+}
+
+function settle(account, instrumentId, bars, now) {
+  let changed = false;
+  const byStart = new Map(bars.map((bar) => [bar.time, bar]));
+  for (const order of account.orders) {
+    if (order.state !== 'pending' || order.symbol !== instrumentId) continue;
+    const bar = byStart.get(order.eligibleBarAt);
+    if (!bar || bar.end > now) {
+      if (now >= CLOSE) {
+        close(order, 'expired', '적격 분봉 미확인');
+        changed = true;
+      }
+      continue;
+    }
+    changed = true;
+    const amount = bar.open * order.qty;
+    const position = account.positions[instrumentId] ?? { shares: 0, cost: 0 };
+    const buy = order.side === 'buy';
+    const cash = account.cash + (buy ? -amount : amount);
+    const shares = position.shares + (buy ? order.qty : -order.qty);
+    const allocated = buy ? 0 : Math.round(position.cost * (order.qty / position.shares));
+    const cost = position.cost + (buy ? amount : -allocated);
+    const realized = account.realized + (buy ? 0 : amount - allocated);
+    if (
+      shares < 0 ||
+      cash < 0 ||
+      ![amount, cash, shares, cost, realized].every(Number.isSafeInteger)
+    ) {
+      close(order, 'rejected', shares < 0 ? '보유 수량 부족' : '예수금 또는 금액 범위 부족');
+      continue;
+    }
+    account.cash = cash;
+    account.realized = realized;
+    if (shares) account.positions[instrumentId] = { shares, cost };
+    else delete account.positions[instrumentId];
+    Object.assign(order, { state: 'filled', remaining: 0, amount, filledAt: now });
+    account.fills.push({
+      orderId: order.id,
+      qty: order.qty,
+      priceUnits: bar.open,
+      barAtUtc: bar.time,
+      recordedAtUtc: now,
+      source: SOURCE,
+    });
+    account.cashEntries.push({
+      id: order.id,
+      accountId: 'toss',
+      fillOrderId: order.id,
+      deltaUnits: buy ? -amount : amount,
+      kind: 'fill',
+      createdAtUtc: now,
+    });
+  }
+  return changed;
+}
+function cancelPending(account) {
+  for (const order of account.orders)
+    if (order.state === 'pending') close(order, 'canceled', '연습 세션 종료');
+}
+function transact(current, mutate, persist) {
+  const next = structuredClone(current);
+  const result = mutate(next);
+  if (result === false) return { account: current, result };
+  try {
+    persist(next);
+  } catch {
+    throw Error('PERSIST_FAILED');
+  }
+  return { account: next, result };
+}
+module.exports = { newAccount, submit, cancel, settle, cancelPending, transact };
