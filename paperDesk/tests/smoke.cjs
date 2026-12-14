@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document */
 const { _electron: electron } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -23,6 +23,19 @@ async function run() {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(4500);
+    await page.waitForSelector('#results [data-ticker]');
+    assert.match(await page.locator('#clock').innerText(), /뉴욕.*ET/);
+    assert.match(await page.locator('#korea-clock').innerText(), /한국.*KST/);
+    assert.equal(await page.locator('#toss-mode').count(), 0);
+    await page.locator('#my-page').click();
+    assert.equal(await page.locator('#update-check').isVisible(), true);
+    await page.locator('#my-page-dialog .close').click();
+    assert.equal(await page.locator('#results [data-ticker]').count(), 60);
+    await page.locator('#next-page').click();
+    await page.waitForFunction(() =>
+      document.getElementById('page-index').textContent.startsWith('2 /'),
+    );
+    await page.locator('#catalog-tabs button:last-child').click();
     await page.waitForSelector('#NVDA');
     assert.equal(await instance.evaluate(() => typeof WebSocket), 'function');
     await page.evaluate(() => document.fonts.ready);
@@ -58,7 +71,8 @@ async function run() {
     assert.equal(await text('#name'), '애플');
     await fill('#search', 'BRK.B');
     await click('[data-ticker="BRK/B"]');
-    await page.waitForSelector('[id="BRK/B"]');
+    await click('#remove');
+    await page.waitForSelector('[id="BRK/B"]', { state: 'attached' });
     await click('#kind button:first-child');
     await click('#submit');
     await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
@@ -66,28 +80,9 @@ async function run() {
     assert.ok(await page.locator('#login').isVisible());
     await click('#login .close');
     await page.reload();
-    await page.waitForSelector('#NVDA');
+    await page.waitForSelector('#results [data-ticker]');
     await click('#tabs button:last-child');
     assert.match(await text('#records'), /취소/);
-    await click('#toss-mode');
-    await page.waitForFunction(() =>
-      document.getElementById('mode').textContent.includes('합성 데이터'),
-    );
-    await click('#submit');
-    await page.waitForFunction(() => document.getElementById('pendingCount').textContent === '1');
-    await click('#AAPL');
-    await click('#toss-next');
-    assert.match(await text('#records'), /체결 대기/);
-    await click('#toss-next');
-    await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
-    await click('#tabs button:last-child');
-    assert.match(await text('#records'), /체결 완료/);
-    await click('#submit');
-    await click('[data-cancel]');
-    assert.equal(
-      (await page.evaluate(() => window.desk.paperSnapshot())).data.orders.at(-1).state,
-      'canceled',
-    );
     await instance.evaluate(() => {
       let at = Date.parse('2026-12-15T15:00:00Z');
       globalThis.advanceTossTestClock = () => {
@@ -134,6 +129,7 @@ async function run() {
     await click('#submit');
     await page.waitForFunction(() => document.getElementById('pendingCount').textContent === '1');
     await instance.evaluate(() => globalThis.advanceTossTestClock());
+    await click('#catalog-tabs button:last-child');
     await click('#NVDA');
     await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
     assert.match(await text('#cash'), /221.25/);
@@ -159,9 +155,10 @@ async function run() {
     await instance.close();
   }
   assert.deepEqual(JSON.parse(fs.readFileSync(file + '.pre-1.1')), legacy);
-  const saved = JSON.parse(fs.readFileSync(file));
+  const savedBytes = fs.readFileSync(file);
+  const saved = JSON.parse(savedBytes);
   assert.equal(saved.kis.cash, legacy.kis.cash);
-  assert.equal(saved.toss.fills.length, 1);
+  assert.equal(saved.toss.fills.length, 0);
   assert.equal(saved.tossAccounts[saved.tossSelected.live].cash, 2212500);
   assert.equal(saved.tossAccounts[saved.tossSelected.live].fills[0].source, 'toss-candle-live');
   assert.ok(!JSON.stringify(saved).includes('fixture-secret'));
@@ -169,12 +166,14 @@ async function run() {
   const restart = await launch();
   try {
     const page = await restart.firstWindow();
-    await page.waitForSelector('[id="BRK/B"]', { timeout: 5000 });
+    await page.waitForSelector('#results [data-ticker]', { timeout: 5000 });
+    await page.locator('#catalog-tabs button:last-child').click();
+    await page.waitForSelector('[id="BRK/B"]');
     assert.match(await page.locator('#records').innerText(), /BRK\/B/);
   } finally {
     await restart.close();
   }
-  assert.deepEqual(JSON.parse(fs.readFileSync(file)), saved);
+  assert.deepEqual(fs.readFileSync(file), savedBytes);
 }
 run().catch((e) => {
   process.stderr.write(profile + '\n' + e.stack + '\n');

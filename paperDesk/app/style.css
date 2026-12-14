@@ -962,3 +962,101 @@ button:active:not(:disabled) {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+#market-clocks {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#market-clocks #clock {
+  margin: 0;
+}
+#korea-clock {
+  color: var(--ink);
+  font-weight: 600;
+}
+main {
+  grid-template-columns: minmax(290px, 1.08fr) minmax(330px, 1.2fr) minmax(265px, 0.9fr);
+  grid-template-areas: 'metrics metrics metrics' 'watch market ticket' 'watch portfolio ticket';
+  gap: 10px;
+}
+#watch {
+  padding: 16px 14px 10px;
+}
+.catalog-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#watch h2 {
+  margin: 0;
+}
+#filter {
+  margin: 14px 0 8px;
+}
+#catalog-columns,
+#results button {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) 0.65fr 0.65fr;
+  gap: 8px;
+  align-items: center;
+}
+#catalog-columns {
+  padding: 9px 8px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+#catalog-columns > :last-child,
+#results button > :last-child {
+  text-align: right;
+}
+#results button {
+  color: var(--ink);
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  min-height: 49px;
+  font-size: 13px;
+}
+#results button.active {
+  background: var(--blue50);
+}
+#results button span {
+  max-width: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#catalog-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 5px 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+#catalog-pagination button {
+  color: var(--blue700);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+@media (max-width: 1200px) {
+  header {
+    gap: 9px;
+  }
+  header .label {
+    display: none;
+  }
+}
+#my-page {
+  padding: 8px 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+#update-status {
+  min-height: 22px;
+}

@@ -15,6 +15,40 @@ const {
 } = require('./exchange.cjs');
 const { demoHistory, demoTick } = require('./demo.cjs');
 const kis = require('./kis.cjs');
+const updates = require('./appUpdate.cjs');
+let applyingUpdate = false;
+let installingUpdate = false;
+function hasPendingOrders() {
+  return [accounts.demo, accounts.kis, ...paperAccounts.list(accounts)].some((item) =>
+    item.orders.some(isOpen),
+  );
+}
+async function updateAction(type) {
+  if (!app.isPackaged)
+    return { version: app.getVersion(), error: '설치된 앱에서 업데이트할 수 있어요.' };
+  if (type === 'update-check') {
+    const release = await updates.check(app.getVersion(), process.platform, process.arch);
+    return { version: app.getVersion(), latest: release?.version ?? null };
+  }
+  if (installingUpdate) return { error: '업데이트를 준비하고 있어요.' };
+  installingUpdate = true;
+  try {
+    const release = await updates.check(app.getVersion(), process.platform, process.arch);
+    if (!release) return { error: '설치할 새 버전이 없어요.' };
+    await updates.install(release, process.platform, process.execPath, () => {
+      if (hasPendingOrders() || connecting || connectingToss) throw Error('UPDATE_PENDING');
+      applyingUpdate = true;
+      return () => {
+        applyingUpdate = false;
+      };
+    });
+    if (process.platform === 'darwin') app.relaunch();
+    app.quit();
+    return { version: release.version };
+  } finally {
+    installingUpdate = false;
+  }
+}
 const tossOrders = require('./tossOrders.cjs');
 const paperAccounts = require('./paperAccounts.cjs');
 const tossMarket = require('./tossMarket.cjs');
@@ -173,7 +207,7 @@ async function loadHistory() {
   }
   loading = false;
 }
-function changeMode(source, useToss = false, provider = 'fixture') {
+function changeMode(source, useToss = false, provider = 'fixture', persist = true) {
   const list = useToss ? paperAccounts.list(accounts).filter((a) => a.source === provider) : [];
   let nextAccount = list.find((a) => a.id === accounts.tossSelected[provider]) ?? list[0];
   if (useToss && !nextAccount) {
@@ -205,7 +239,7 @@ function changeMode(source, useToss = false, provider = 'fixture') {
       },
     ]),
   );
-  save();
+  if (persist) save();
   if (feed) synchronize();
   else if (!isToss) demo();
 }
@@ -251,9 +285,7 @@ function send() {
   if (win && !win.isDestroyed()) win.webContents.send('state', snapshot());
 }
 async function action(type, payload) {
-  if (type === 'toss-next') {
-    if (isToss) await toss.refresh(true);
-  } else if (type === 'toss-create' || type === 'toss-select') {
+  if (type === 'toss-create' || type === 'toss-select') {
     if (!isToss) return '토스 연습 모드에서 계좌를 선택하세요.';
     if (type === 'toss-create') {
       let created;
@@ -264,7 +296,7 @@ async function action(type, payload) {
       }
       switchTossAccount(created.id, created);
     } else switchTossAccount(payload);
-  } else if (type === 'add') {
+  } else if (type === 'add' || type === 'browse') {
     const entry = index.get(payload);
     if (!entry) return '목록을 다시 확인하세요.';
     if (!stocks[payload]) {
@@ -278,7 +310,7 @@ async function action(type, payload) {
       if (!feed && !isToss)
         marketTick({ symbol: payload, ...demoTick(stocks[payload].bars.at(-1).close, Date.now()) });
     }
-    watch.add(payload);
+    if (type === 'add') watch.add(payload);
     select(payload);
   } else if (type === 'remove') {
     if (watch.size <= 1) return '한 종목 이상 남겨주세요.';
@@ -393,7 +425,7 @@ function boot() {
   selected = STOCKS[0].symbol;
   if (fs.existsSync(file) && !fs.existsSync(file + '.pre-1.1'))
     fs.copyFileSync(file, file + '.pre-1.1', fs.constants.COPYFILE_EXCL);
-  changeMode(null);
+  changeMode(null, false, 'fixture', !fs.existsSync(file));
 
   Menu.setApplicationMenu(
     process.platform === 'darwin'
@@ -420,6 +452,19 @@ function boot() {
   win.webContents.session.setPermissionRequestHandler((wc, permission, respond) => respond(false));
   ipcMain.handle('action', async (event, type, payload) => {
     if (event.senderFrame !== win.webContents.mainFrame) return;
+    if (applyingUpdate) return '업데이트를 설치하고 있어요.';
+    if (['update-check', 'update-install'].includes(type)) {
+      try {
+        return await updateAction(type);
+      } catch (error) {
+        return {
+          error:
+            error.message === 'UPDATE_PENDING'
+              ? '미체결 주문과 연결 작업을 정리한 뒤 다시 시도하세요.'
+              : '업데이트에 실패했어요. 인터넷 연결과 앱 설치 권한을 확인하세요.',
+        };
+      }
+    }
     let error;
     try {
       error = await action(type, payload);
@@ -429,24 +474,27 @@ function boot() {
     send();
     return error;
   });
-  ipcMain.handle('lookup', (event, q) =>
-    event.senderFrame === win.webContents.mainFrame && typeof q === 'string'
-      ? catalog.search(index, q)
-      : [],
-  );
+  ipcMain.handle('lookup', (event, input) => {
+    if (
+      event.senderFrame !== win.webContents.mainFrame ||
+      typeof input?.query !== 'string' ||
+      input.query.length > 120 ||
+      !Number.isSafeInteger(input.page) ||
+      input.page < 0
+    )
+      return { items: [], total: 0 };
+    const rows = input.query.trim() ? catalog.search(index, input.query) : [...index.values()];
+    const offset = input.page * 60;
+    return { items: rows.slice(offset, offset + 60), total: rows.length };
+  });
   const handlers = {
     ...toss.handlers,
     'market:connect': async (input) => {
-      if (!['toss-fixture', 'toss-live'].includes(input?.provider) || connecting || connectingToss)
+      if (input?.provider !== 'toss-live' || connecting || connectingToss)
         return { success: false, data: null, error: { code: 'AUTH_FAILED' } };
       connectingToss = true;
       let controller;
       try {
-        if (input.provider === 'toss-fixture') {
-          changeMode(null, true);
-          await toss.start();
-          return { success: true, data: { status: 'fixture' }, error: null };
-        }
         if (
           ![input.clientId, input.clientSecret].every(
             (value) => typeof value === 'string' && value.length > 0 && value.length <= 1024,
@@ -482,6 +530,8 @@ function boot() {
     ipcMain.handle(channel, async (event, input) => {
       if (event.senderFrame !== win.webContents.mainFrame)
         return { success: false, data: null, error: { code: 'INVALID_ORDER' } };
+      if (applyingUpdate)
+        return { success: false, data: null, error: { code: 'DATA_UNAVAILABLE' } };
       try {
         return await handler(input);
       } catch (error) {
@@ -504,14 +554,18 @@ function boot() {
   }, 15000);
   app.on('before-quit', () => {
     feed?.stop();
+    if (applyingUpdate) return;
+    const pending = account.orders.some(isOpen);
     if (isToss) {
       try {
         toss.stop();
       } catch {
         return;
       }
-    } else closeOrders(account, '앱 종료');
-    save();
+    } else if (pending) {
+      closeOrders(account, '앱 종료');
+      save();
+    }
   });
 }
 if (!app.requestSingleInstanceLock()) app.quit();

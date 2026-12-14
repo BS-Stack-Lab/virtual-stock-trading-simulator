@@ -20,10 +20,11 @@
         >PaperDesk
       </div>
       <span class="label">미국 주식 연습장 · 가상 계좌</span>
-      <button id="toss-live">토스 API 연결</button><button id="toss-mode">토스 분봉 연습</button
-      ><button id="toss-next" hidden>1분 진행</button><span id="clock"></span
-      ><span id="mode"></span>
-      <button id="settings">
+      <button id="toss-live">토스 API 연결</button>
+      <div id="market-clocks"><span id="clock"></span><span id="korea-clock"></span></div>
+      <span id="mode"></span>
+      <button id="my-page">마이페이지</button
+      ><button id="settings">
         <svg viewBox="0 0 24 24">
           <path
             d="m8 8 8 8m-6-6 4-4 4 4-4 4M5 11l-1 1a5 5 0 0 0 7 7l1-1m0-12 1-1a5 5 0 0 1 7 7l-1 1"
@@ -45,7 +46,13 @@
         <button id="info" title="연습 규칙 보기">?</button>
       </section>
       <section id="watch">
-        <h2>관심 종목 <span id="count"></span></h2>
+        <div class="catalog-title">
+          <h2>미국 종목 <span id="count"></span></h2>
+          <div class="switch" id="catalog-tabs">
+            <button class="active" aria-pressed="true">전체</button
+            ><button aria-pressed="false">관심</button>
+          </div>
+        </div>
         <label id="filter"
           ><svg viewBox="0 0 24 24">
             <circle cx="10" cy="10" r="7" />
@@ -56,7 +63,12 @@
             type="search"
             aria-label="미국 전체 종목 검색"
         /></label>
+        <div id="catalog-columns"><span>종목</span><span>거래소</span><span>최근 가격</span></div>
         <div id="results" hidden></div>
+        <div id="catalog-pagination" hidden>
+          <button id="prev-page">이전</button><span id="page-index"></span
+          ><button id="next-page">다음</button>
+        </div>
         <div id="stocks"></div>
         <div class="empty" id="noResults" hidden>일치하는 종목이 없어요</div>
       </section>
@@ -156,6 +168,14 @@
         <div id="records"></div>
       </section>
     </main>
+    <dialog id="my-page-dialog">
+      <button class="close" aria-label="닫기">×</button>
+      <h2>마이페이지</h2>
+      <p>PaperDesk 버전 및 업데이트</p>
+      <p id="update-status" role="status"></p>
+      <button id="update-check" class="primary">업데이트 확인</button>
+      <button id="update-install" class="primary" hidden>업데이트 설치</button>
+    </dialog>
     <dialog id="toss-login">
       <button class="close" aria-label="닫기">×</button>
       <h2>토스증권 API 연결</h2>
