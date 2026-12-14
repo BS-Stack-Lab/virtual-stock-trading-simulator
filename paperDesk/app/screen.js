@@ -1,0 +1,471 @@
+const $ = (id) => document.getElementById(id);
+const { action, subscribe } = window.desk;
+const fmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dollars = (v) =>
+  Number.isFinite(v) ? (v < 0 ? '−' : '') + '$' + fmt.format(Math.abs(v) / 10000) : '—';
+const signed = (v) => (v > 0 ? '+' + dollars(v) : dollars(v));
+const rate = (v) => (Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '');
+const tone = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
+const time = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/New_York',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+const monthDay = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  month: '2-digit',
+  day: '2-digit',
+});
+const price = (s) => s.bars.at(-1)?.close;
+const logo = (s) =>
+  '<span class="logo ' +
+  s.symbol +
+  '">' +
+  ({ NVDA: 'N', AAPL: 'A', AMZN: 'a', GOOGL: 'G', KO: 'C', SPY: 'S' }[s.symbol] || s.symbol[0]) +
+  '</span>';
+const quoteFormat = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+const quotePrice = (v) => (Number.isFinite(v) ? '$' + quoteFormat.format(v / 10000) : '—');
+const pending = (o) => o.remaining && !o.closed;
+let state,
+  stock,
+  interval = 1,
+  isLine = false,
+  cursor,
+  tab = 0,
+  isBuy = true,
+  isLimit = false,
+  timer;
+function notify(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($('toast').hidden = true), 3200);
+}
+function toggle(id, fn) {
+  const buttons = Array.from($(id).querySelectorAll('button'));
+  buttons.forEach(
+    (button, index) =>
+      (button.onclick = () => {
+        buttons.forEach((b) => b.classList.toggle('active', b === button));
+        fn(index);
+      }),
+  );
+}
+function updateHTML(id, value) {
+  if ($(id).innerHTML !== value) $(id).innerHTML = value;
+}
+function renderList() {
+  $('count').textContent = state.watch.length;
+  for (const el of [...$('stocks').children]) if (!state.watch.includes(el.id)) el.remove();
+  for (const s of state.stocks) {
+    let el = $(s.symbol);
+    if (!el) {
+      el = document.createElement('button');
+      el.id = s.symbol;
+      el.onclick = () => action('select', s.symbol);
+      $('stocks').append(el);
+    }
+    el.className = 'stock' + (s === stock ? ' active' : '');
+
+    updateHTML(
+      s.symbol,
+      logo(s) +
+        '<span>' +
+        s.symbol +
+        '<small>' +
+        s.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
+        '</small></span><span class="right">' +
+        dollars(price(s)) +
+        '<small class="' +
+        tone(s.rate) +
+        '">' +
+        (rate(s.rate) || '—') +
+        '</small></span>',
+    );
+  }
+}
+function recordStatus(o) {
+  if (o.state)
+    return (
+      {
+        pending: '체결 대기',
+        filled: '체결 완료',
+        canceled: '취소',
+        expired: '만료',
+        rejected: '거절',
+      }[o.state] + (o.closed ? ' · ' + o.closed : '')
+    );
+  if (!o.remaining) return '체결 완료';
+  if (o.closed) return (o.remaining < o.qty ? '부분 체결 · ' : '') + o.closed;
+  return o.qty === o.remaining ? '대기' : '부분 체결';
+}
+function renderPortfolio() {
+  const a = state.account,
+    positions = Object.entries(a.positions);
+  const orders = a.orders.filter(pending);
+  let net = a.cash;
+  const rows = positions.map(([symbol, p]) => {
+    const s = state.stocks.find((item) => item.symbol === symbol);
+    const value = price(s) * p.shares;
+    net += value;
+    return [
+      '<button data-symbol="' + symbol + '">' + symbol + '</button>',
+      p.shares + '주',
+      dollars(p.cost / p.shares),
+      dollars(price(s)),
+      dollars(value),
+      '<b class="' + tone(value - p.cost) + '">' + signed(value - p.cost) + '</b>',
+    ];
+  });
+  const pnl = net - 100000000 - a.realized;
+  $('total').textContent = dollars(net);
+  $('return').textContent = rate((net / 100000000 - 1) * 100) || '시세 대기';
+  $('return').className = tone(net - 100000000);
+  $('cash').textContent = dollars(state.funds.cash);
+  $('unrealized').textContent = signed(pnl);
+  $('unrealized').className = tone(pnl);
+  $('realized').textContent = signed(a.realized);
+  $('realized').className = tone(a.realized);
+  $('holdingCount').textContent = positions.length;
+  $('pendingCount').textContent = orders.length;
+  let headers = ['종목', '수량', '평균 단가', '현재가', '평가 금액', '평가손익'];
+  if (tab) {
+    headers = ['일시 (ET)', '종목', '구분', '주문가', '체결/주문', '체결가', '상태'];
+    if (tab === 1) headers.push('');
+    rows.length = 0;
+    for (const o of (tab === 1 ? orders : [...a.orders]).reverse()) {
+      const cells = [
+        monthDay.format(o.at) + ' ' + time.format(o.at),
+        o.symbol,
+        o.side === 'buy' ? '<b class="up">매수</b>' : '<b class="down">매도</b>',
+        o.limit ? quotePrice(o.limit) : '시장가',
+        o.qty - o.remaining + '/' + o.qty,
+        quotePrice(o.amount / (o.qty - o.remaining)),
+        recordStatus(o),
+      ];
+      if (tab === 1) cells.push('<button data-cancel="' + o.id + '">취소</button>');
+      rows.push(cells);
+    }
+  }
+  const empty =
+    '<div class="empty"><svg viewBox="0 0 32 32"><path d="M5 9h22v17H5zM11 9V5h10v4M5 15l11 3 11-3M16 16v4"/></svg>' +
+    ['아직 보유한 주식이 없어요', '체결을 기다리는 주문이 없어요', '아직 주문 내역이 없어요'][tab] +
+    '</div>';
+  updateHTML(
+    'records',
+    rows.length
+      ? '<table><thead><tr><th>' +
+          headers.join('</th><th>') +
+          '</th></tr></thead><tbody>' +
+          rows.map((row) => '<tr><td>' + row.join('</td><td>') + '</td></tr>').join('') +
+          '</tbody></table>'
+      : empty,
+  );
+}
+function unitPrice() {
+  if (isLimit) return Math.round($('limit').valueAsNumber * 10000);
+  return isBuy ? stock.book?.ask : stock.book?.bid;
+}
+function maximum() {
+  return isBuy
+    ? unitPrice() > 0
+      ? Math.min(100000, Math.floor(state.funds.cash / unitPrice()))
+      : 0
+    : state.funds.shares;
+}
+function renderOrder() {
+  const b = stock.book;
+  const toss = state.mode === 'toss';
+  $('depth').hidden = toss;
+  $('kind').hidden = toss;
+  if (!isLimit) suggest(null);
+  $('ticker').textContent = stock.symbol;
+  for (const side of ['ask', 'bid']) {
+    const name = side === 'ask' ? '매도' : '매수';
+    $(side).disabled = !b;
+    updateHTML(
+      side,
+      '<span>' +
+        name +
+        '호가</span><b>' +
+        quotePrice(b?.[side]) +
+        '</b><span>' +
+        (b ? b[side + 's'].toLocaleString() + '주' : '—') +
+        '</span>',
+    );
+  }
+  $('age').textContent = toss
+    ? '가상계좌 · 주문 이후 첫 적격 분봉이 확정되면 시가로 체결'
+    : b
+      ? (b.fromTrade ? '체결 시점 호가 ' : '호가 수신 ') + time.format(b.at) + ' ET'
+      : '최신 호가 대기 중 · 주문 중지';
+  $('capacityLabel').textContent = isBuy ? '매수 가능' : '매도 가능';
+  $('capacity').textContent = maximum().toLocaleString() + '주';
+  $('estimate').textContent = dollars($('qty').valueAsNumber * unitPrice());
+  $('submit').textContent = stock.symbol + (isBuy ? ' 모의 매수하기' : ' 모의 매도하기');
+  $('submit').className = isBuy ? '' : 'sell';
+  $('submit').disabled = (!toss && !b) || state.failed || (toss && !state.toss.page?.bars.length);
+}
+function chart() {
+  if (stock) window.drawChart(stock, interval, isLine, cursor);
+}
+function suggest(value) {
+  $('limit').value = value ? value / 10000 : '';
+}
+function render(next) {
+  const reset = state?.selected !== next.selected || state?.mode !== next.mode;
+  state = next;
+  stock = state.stocks.find((s) => s.symbol === state.selected);
+  if (reset) {
+    $('qty').value = 1;
+    suggest(isLimit ? (isBuy ? stock.book?.ask : stock.book?.bid) : null);
+    cursor = null;
+  }
+  const live = state.mode === 'kis';
+  const toss = state.mode === 'toss';
+  $('toss-mode').hidden = toss;
+  $('toss-next').hidden = !toss;
+  if (toss && isLimit) {
+    isLimit = false;
+    $('limit').disabled = true;
+  }
+
+  $('mode').textContent = toss
+    ? '토스 규격 · ' +
+      (state.toss.status.includes('_') ? paperError(state.toss.status) : state.toss.status)
+    : live
+      ? 'KIS · ' +
+        (state.feedStatus === '구독 중' ? (stock.book ? '실시간' : '호가 대기') : state.feedStatus)
+      : '데모 시세';
+  $('mode').classList.toggle('live', live && !!stock.book);
+  $('clock').textContent = '뉴욕  ' + time.format(toss ? state.toss.clock : Date.now()) + ' ET';
+  $('connection').textContent = live ? '시세 설정' : 'KIS 연결';
+  $('demo').hidden = !live && !toss;
+  $('name').textContent = stock.name;
+  $('exchange').textContent =
+    stock.symbol +
+    '  ·  ' +
+    { NAS: 'NASDAQ', NYS: 'NYSE', AMS: 'AMEX' }[stock.exchange] +
+    '  ·  USD';
+  updateHTML('badge', logo(stock));
+  $('price').textContent = dollars(price(stock));
+  $('change').textContent = toss
+    ? stock.bars.length
+      ? '합성 · 최신 봉 ' + time.format(stock.bars.at(-1).end) + ' ET'
+      : '합성 분봉 대기'
+    : rate(stock.rate) || stock.history || '최근 분봉';
+  $('change').className = tone(stock.rate);
+  renderList();
+  chart();
+  renderOrder();
+  renderPortfolio();
+}
+let requestId = 0;
+async function search() {
+  const id = ++requestId;
+  const q = $('search').value.trim();
+  const results = $('results');
+  results.replaceChildren();
+  results.hidden = !q;
+  $('stocks').hidden = !!q;
+  $('noResults').hidden = true;
+  if (!q) return;
+  const rows = await window.desk.lookup(q);
+  if (id !== requestId) return;
+  $('noResults').hidden = !!rows.length;
+  let offset = 0;
+  function more() {
+    for (const item of rows.slice(offset, offset + 60)) {
+      const btn = document.createElement('button');
+      const label = document.createElement('span');
+      const name = document.createElement('small');
+      label.textContent = item.symbol + ' · ' + item.exchange;
+      name.textContent = item.name;
+      label.append(name);
+      btn.title = item.english;
+      btn.dataset.ticker = item.symbol;
+      const exists = state.watch.includes(item.symbol);
+      btn.append(label, exists ? '보기' : '+ 추가');
+      btn.onclick = async () => {
+        const error = await action(exists ? 'select' : 'add', item.symbol);
+        if (error) return notify(error);
+        $('search').value = '';
+        search();
+        $(item.symbol)?.scrollIntoView({ block: 'nearest' });
+        if (!exists) notify(item.symbol + '을 관심 종목에 추가했어요');
+      };
+      results.append(btn);
+    }
+    offset += 60;
+    if (offset < rows.length) {
+      const next = document.createElement('button');
+      next.textContent = '더 보기 · 총 ' + rows.length.toLocaleString() + '개';
+      next.onclick = () => {
+        next.remove();
+        more();
+      };
+      results.append(next);
+    }
+  }
+  more();
+}
+$('search').oninput = search;
+$('remove').onclick = async () => {
+  const result = await action('remove', stock.symbol);
+  notify(result || '관심 종목에서 삭제했어요');
+  search();
+};
+$('records').onclick = async (e) => {
+  const { symbol, cancel } = e.target.dataset;
+  if (symbol) action('select', symbol);
+  if (cancel && state.mode === 'toss') {
+    const result = await window.desk.cancelPaper({ orderId: cancel });
+    return notify(result.success ? '주문을 취소했어요' : paperError(result.error.code));
+  }
+  if (cancel)
+    notify(
+      (await action('cancel', { id: +cancel, mode: state.mode })) || '남은 주문을 취소했습니다.',
+    );
+};
+toggle('tabs', (i) => {
+  tab = i;
+  renderPortfolio();
+});
+toggle('interval', (i) => {
+  interval = [1, 5, 15][i];
+  chart();
+});
+toggle('style', (i) => {
+  isLine = !!i;
+  chart();
+});
+toggle('side', (i) => {
+  isBuy = i === 0;
+  if (isLimit) suggest(isBuy ? stock.book?.ask : stock.book?.bid);
+  renderOrder();
+});
+toggle('kind', (i) => {
+  isLimit = i === 1;
+  $('limit').disabled = !isLimit;
+  if (isLimit) suggest(isBuy ? stock.book?.ask : stock.book?.bid);
+  else suggest(null);
+  renderOrder();
+});
+for (const id of ['ask', 'bid'])
+  $(id).onclick = () => {
+    $('kind').lastElementChild.click();
+    suggest(stock.book[id]);
+    renderOrder();
+  };
+$('plot').onmousemove = (e) => {
+  cursor = { x: e.offsetX, y: e.offsetY };
+  chart();
+};
+$('plot').onmouseleave = () => {
+  cursor = null;
+  chart();
+};
+new ResizeObserver(chart).observe($('plot'));
+$('minus').onclick = () => {
+  $('qty').stepDown();
+  renderOrder();
+};
+$('plus').onclick = () => {
+  $('qty').stepUp();
+  renderOrder();
+};
+$('qty').oninput = $('limit').oninput = renderOrder;
+Array.from($('percent').children).forEach(
+  (btn, i) =>
+    (btn.onclick = () => {
+      const n = Math.floor(maximum() * [0.1, 0.25, 0.5, 1][i]);
+      if (!n) return notify('선택한 비율로 주문 가능한 수량이 1주 미만입니다.');
+      $('qty').value = n;
+      renderOrder();
+    }),
+);
+function paperError(code) {
+  return (
+    {
+      INVALID_ORDER: '주문 수량과 연습 세션 시간을 확인하세요.',
+      ORDER_CLOSED: '이미 처리된 주문이에요.',
+      PERSIST_FAILED: '기록 저장에 실패했어요.',
+      AUTH_FAILED: '합성 시세 연결에 실패했어요.',
+      DATA_UNAVAILABLE: '분봉을 불러올 수 없어요.',
+      RATE_LIMITED: '잠시 후 다시 시도하세요.',
+    }[code] ?? '처리 중 오류가 발생했어요.'
+  );
+}
+$('toss-mode').onclick = async () => {
+  $('toss-mode').disabled = true;
+  try {
+    const result = await window.desk.marketConnect({ provider: 'toss-fixture' });
+    if (!result.success) notify(paperError(result.error.code));
+  } finally {
+    $('toss-mode').disabled = false;
+  }
+};
+$('toss-next').onclick = () => action('toss-next');
+$('order').onsubmit = async (e) => {
+  e.preventDefault();
+  if (state.mode === 'toss') {
+    const result = await window.desk.submitPaper({
+      requestId: crypto.randomUUID(),
+      instrumentId: stock.symbol,
+      side: isBuy ? 'buy' : 'sell',
+      qty: $('qty').valueAsNumber,
+    });
+    if (!result.success) return notify(paperError(result.error.code));
+    $('tabs').children[1].click();
+    return notify('대기 주문을 접수했어요');
+  }
+  const error = await action('order', {
+    mode: state.mode,
+    symbol: stock.symbol,
+    side: isBuy ? 'buy' : 'sell',
+    qty: $('qty').valueAsNumber,
+    limit: isLimit ? unitPrice() : 0,
+  });
+  if (error) return notify(error);
+  const o = state.account.orders.at(-1);
+  notify(o.symbol + ' · ' + recordStatus(o) + ' (' + (o.qty - o.remaining) + '/' + o.qty + '주)');
+  $('tabs').children[pending(o) ? 1 : 2].click();
+};
+$('settings').onclick = () => {
+  $('error').textContent = '';
+  $('login').showModal();
+};
+$('info').onclick = () => $('help').showModal();
+document
+  .querySelectorAll('.close')
+  .forEach((btn) => (btn.onclick = () => btn.closest('dialog').close()));
+$('login').onclose = () => $('keys').reset();
+$('keys').onsubmit = async (e) => {
+  e.preventDefault();
+  $('connect').disabled = true;
+  $('connect').textContent = '인증 중…';
+  const result = action('connect', {
+    key: $('key').value.trim(),
+    secret: $('secret').value.trim(),
+  });
+  $('keys').reset();
+  const error = await result;
+  $('connect').disabled = false;
+  $('connect').textContent = '시세 연결하기';
+  if (error) {
+    $('error').textContent = error;
+    return;
+  }
+  $('login').close();
+  notify('KIS 인증 완료 · 분봉과 호가를 기다립니다.');
+};
+$('demo').onclick = async () => {
+  await action('demo');
+  $('login').close();
+};
+subscribe(render);
+action('ready');

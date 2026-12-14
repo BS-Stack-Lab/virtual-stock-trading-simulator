@@ -1,0 +1,157 @@
+const MINUTE = 60000;
+const OPEN = Date.parse('2026-12-14T14:30:00Z');
+const CLOSE = OPEN + 390 * MINUTE;
+const SOURCE = 'toss-candle-fixture';
+const zoned = (text) => typeof text === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(text);
+
+function parseCandles(result) {
+  if (!Array.isArray(result?.candles)) throw Error('DATA_UNAVAILABLE');
+  const bars = new Map();
+  for (const row of result.candles) {
+    const end = zoned(row.timestamp) ? Date.parse(row.timestamp) : NaN;
+    const [open, high, low, close] = ['openPrice', 'highPrice', 'lowPrice', 'closePrice'].map(
+      (key) =>
+        typeof row[key] === 'string' && /^\d+(?:\.\d{1,4})?$/.test(row[key])
+          ? Math.round(Number(row[key]) * 10000)
+          : NaN,
+    );
+    const volume = Number(row.volume);
+    if (
+      row.currency !== 'USD' ||
+      !Number.isSafeInteger(end) ||
+      end % MINUTE ||
+      ![open, high, low, close].every(
+        (n) => Number.isSafeInteger(n) && n > 0 && n <= 10000000000,
+      ) ||
+      !Number.isSafeInteger(volume) ||
+      volume < 0 ||
+      low > Math.min(open, close) ||
+      high < Math.max(open, close)
+    )
+      throw Error('DATA_UNAVAILABLE');
+    bars.set(end - MINUTE, { time: end - MINUTE, end, open, high, low, close, volume });
+  }
+  return [...bars.values()].sort((a, b) => a.time - b.time);
+}
+
+function createClient(transport, now = Date.now) {
+  let token,
+    expires = 0,
+    issuing,
+    retryAt = 0;
+  const pending = new Map();
+  async function request(path, options) {
+    if (now() < retryAt) throw Error('RATE_LIMITED');
+    const response = await transport(path, options);
+    if (response.status === 429 || response.headers?.get('X-RateLimit-Remaining') === '0') {
+      const wait =
+        Number(response.headers?.get('Retry-After')) ||
+        Number(response.headers?.get('X-RateLimit-Reset')) ||
+        1;
+      retryAt = now() + wait * 1000;
+    }
+    if (response.status === 429) throw Error('RATE_LIMITED');
+    if (response.status === 401 || response.status === 403) {
+      expires = 0;
+      throw Error('AUTH_FAILED');
+    }
+    if (!response.ok) throw Error('DATA_UNAVAILABLE');
+    return response.json();
+  }
+  async function authenticate() {
+    if (token && now() < expires) return;
+    issuing ??= request('/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: 'fixture',
+        client_secret: 'fixture',
+      }),
+    })
+      .then((body) => {
+        if (typeof body.access_token !== 'string' || !(body.expires_in > 0))
+          throw Error('AUTH_FAILED');
+        token = body.access_token;
+        expires = now() + body.expires_in * 1000;
+      })
+      .finally(() => {
+        issuing = undefined;
+      });
+    return issuing;
+  }
+  async function candles(symbol, before, count) {
+    const query = new URLSearchParams({
+      symbol,
+      interval: '1m',
+      count: String(count),
+      adjusted: 'false',
+    });
+    if (before) query.set('before', before);
+    const key = '/api/v1/candles?' + query;
+    if (!pending.has(key))
+      pending.set(
+        key,
+        (async () => {
+          await authenticate();
+          const { result } = await request(key, {
+            method: 'GET',
+            headers: { Authorization: 'Bearer ' + token },
+          });
+          const bars = parseCandles(result);
+          const cursor = result.nextBefore;
+          const nextBefore =
+            zoned(cursor) &&
+            Number.isFinite(Date.parse(cursor)) &&
+            (!before || Date.parse(cursor) < Date.parse(before))
+              ? cursor
+              : null;
+          return {
+            bars,
+            nextBefore,
+            source: SOURCE,
+            latestBarAt: bars.at(-1)?.time ?? null,
+            fetchedAt: now(),
+          };
+        })().finally(() => pending.delete(key)),
+      );
+    return pending.get(key);
+  }
+  return { authenticate, candles };
+}
+
+function fixtureTransport(getReplayTime) {
+  const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+  return async (path, options) => {
+    if (path === '/oauth2/token' && options.method === 'POST')
+      return reply({ access_token: 'synthetic', expires_in: 86400 });
+    const url = new URL(path, 'https://fixture.invalid');
+    if (url.pathname !== '/api/v1/candles' || options.method !== 'GET')
+      throw Error('DATA_UNAVAILABLE');
+    const symbol = url.searchParams.get('symbol');
+    const before = url.searchParams.get('before');
+    const last = Math.min(getReplayTime(), CLOSE, before ? Date.parse(before) : Infinity);
+    const seed = [...symbol].reduce((total, c) => total + c.charCodeAt(0), 0);
+    const candles = [];
+    for (
+      let end = Math.floor(last / MINUTE) * MINUTE;
+      end > OPEN && candles.length < Number(url.searchParams.get('count'));
+      end -= MINUTE
+    ) {
+      const n = (end - OPEN) / MINUTE;
+      const open = 30 + (seed % 250) + n / 50 + Math.sin(n / 6 + seed) * 1.2;
+      const close = open + Math.sin(n / 3) * 0.45;
+      candles.push({
+        timestamp: new Date(end).toISOString(),
+        openPrice: open.toFixed(4),
+        highPrice: (Math.max(open, close) + 0.2).toFixed(4),
+        lowPrice: (Math.min(open, close) - 0.2).toFixed(4),
+        closePrice: close.toFixed(4),
+        volume: String(1000 + n * 12),
+        currency: 'USD',
+      });
+    }
+    return reply({ result: { candles, nextBefore: candles.at(-1)?.timestamp ?? null } });
+  };
+}
+module.exports = { MINUTE, OPEN, CLOSE, SOURCE, parseCandles, createClient, fixtureTransport };

@@ -1,0 +1,427 @@
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { join } = require('node:path');
+const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
+const {
+  STOCKS,
+  emptyAccount,
+  available,
+  isOpen,
+  isFresh,
+  submit,
+  updateBook,
+  match,
+  closeOrders,
+} = require('./exchange.cjs');
+const { demoHistory, demoTick } = require('./demo.cjs');
+const kis = require('./kis.cjs');
+const tossOrders = require('./tossOrders.cjs');
+let isToss = false;
+const toss = require('./tossSession.cjs').createSession({
+  getAccount: () => accounts.toss,
+  commit(next) {
+    if (failed) throw Error('PERSIST_FAILED');
+    const updated = { ...accounts, toss: next };
+    writeAccounts(updated);
+    accounts = updated;
+    if (isToss) account = next;
+  },
+  selected: () => selected,
+  active: () => isToss,
+  publish: send,
+});
+let win,
+  file,
+  accounts,
+  account,
+  stocks,
+  feed,
+  feedStatus,
+  connecting = false,
+  failed = false;
+const catalog = require('./catalog.cjs');
+const defaults = STOCKS.slice();
+let index,
+  watch,
+  historyQueue = [],
+  loading = false;
+function synchronize() {
+  accounts.watchlist = STOCKS.filter((s) => watch.has(s.symbol));
+  save();
+  if (!feed) return;
+  const priority = [
+    selected,
+    ...account.orders.filter(isOpen).map((o) => o.symbol),
+    ...Object.keys(account.positions),
+    ...watch,
+  ];
+  const active = [...new Set(priority)]
+    .slice(0, kis.MAX_SUBSCRIPTIONS)
+    .map((k) => stocks[k])
+    .filter(Boolean);
+  feed.watch(active);
+  for (const item of Object.values(stocks)) {
+    item.active = active.includes(item);
+    if (!item.active) {
+      item.book = null;
+      item.rate = null;
+      item.loaded = false;
+      item.bars = [];
+    }
+  }
+  historyQueue = active.filter((item) => !item.loaded);
+  if (!loading) loadHistory();
+}
+function select(symbol) {
+  selected = symbol;
+  synchronize();
+  if (isToss) toss.refresh();
+}
+let selected = STOCKS[0].symbol;
+function writeAccounts(value) {
+  fs.writeFileSync(file + '.tmp', JSON.stringify(value), { mode: 0o600, flush: true });
+  fs.renameSync(file + '.tmp', file);
+}
+function save() {
+  if (failed) return;
+  try {
+    writeAccounts(accounts);
+  } catch {
+    failed = true;
+    dialog.showErrorBox(
+      '저장 오류',
+      '기록을 저장하지 못해 거래를 중지했습니다. 저장 공간과 폴더 권한을 확인하세요.',
+    );
+  }
+}
+function marketTick(tick) {
+  const s = stocks[tick.symbol];
+  if (!s || (feed && !s.active)) return;
+  if (tick.price) {
+    const time = Math.floor(tick.at / 60000) * 60000;
+    const last = s.bars.at(-1);
+    if (!last || time > last.time) {
+      s.bars.push({
+        time,
+        open: tick.price,
+        close: tick.price,
+        high: tick.price,
+        low: tick.price,
+        volume: tick.volume,
+      });
+      if (s.bars.length > 480) s.bars.shift();
+    } else if (time === last.time) {
+      last.high = Math.max(last.high, tick.price);
+      last.low = Math.min(last.low, tick.price);
+      last.close = tick.price;
+      last.volume += tick.volume;
+    }
+    s.rate = feed ? tick.rate : (tick.price / s.base - 1) * 100;
+  }
+  if ('bid' in tick) {
+    const now = Date.now();
+    s.book = updateBook(s.book, tick, now);
+    if (!failed && match(account, tick.symbol, s.book, now)) save();
+  }
+}
+async function loadHistory() {
+  loading = true;
+  while (feed && historyQueue.length) {
+    const source = feed;
+    const s = historyQueue.shift();
+    s.loaded = true;
+    let bars = [];
+    try {
+      bars = await source.history(s);
+    } catch {
+      /* keep streaming */
+    }
+    if (source !== feed || !s.active || stocks[s.symbol] !== s) continue;
+    const from = s.bars[0]?.time ?? Infinity;
+    s.bars = [...bars.filter((b) => b.time < from), ...s.bars];
+    s.history = bars.length ? '' : '분봉 조회 실패';
+    await delay(600);
+  }
+  loading = false;
+}
+function changeMode(source, useToss = false) {
+  if (isToss) toss.stop();
+  isToss = useToss;
+  feed?.stop();
+  if (account && account !== accounts.toss) closeOrders(account, '모드 전환');
+  feed = source;
+  account = isToss ? accounts.toss : feed ? accounts.kis : accounts.demo;
+  feedStatus = feed ? '연결 중' : '데모 시세';
+  const now = Date.now();
+  stocks = Object.fromEntries(
+    STOCKS.map((s, i) => [
+      s.symbol,
+      {
+        ...s,
+        bars: feed || isToss ? [] : demoHistory(i, now),
+        history: feed ? '분봉 조회 중' : '',
+      },
+    ]),
+  );
+  save();
+  if (feed) synchronize();
+  else if (!isToss) demo();
+}
+function demo() {
+  if (feed || isToss) return;
+  for (const s of Object.values(stocks))
+    marketTick({ symbol: s.symbol, ...demoTick(s.bars.at(-1).close, Date.now()) });
+}
+function snapshot() {
+  const now = Date.now();
+  return {
+    mode: isToss ? 'toss' : feed ? 'kis' : 'demo',
+    toss: isToss ? toss.snapshot() : null,
+    feedStatus,
+    watch: [...watch],
+    selected,
+    account,
+    failed,
+    funds: available(account, selected),
+    stocks: Object.values(stocks).map(({ symbol, name, exchange, bars, book, rate, history }) => ({
+      symbol,
+      name,
+      exchange,
+      bars:
+        isToss && symbol === selected
+          ? (toss.snapshot().page?.bars ?? [])
+          : bars.slice(symbol === selected ? -480 : -40),
+      book: isFresh(book, now) ? book : null,
+      rate,
+      history,
+    })),
+  };
+}
+function send() {
+  if (win && !win.isDestroyed()) win.webContents.send('state', snapshot());
+}
+async function action(type, payload) {
+  if (type === 'toss-next') {
+    if (isToss) await toss.refresh(true);
+  } else if (type === 'add') {
+    const entry = index.get(payload);
+    if (!entry) return '목록을 다시 확인하세요.';
+    if (!stocks[payload]) {
+      const item = { ...entry, base: 1000000 };
+      STOCKS.push(item);
+      stocks[payload] = {
+        ...item,
+        bars: feed || isToss ? [] : demoHistory(STOCKS.length - 1, Date.now()),
+        history: '',
+      };
+      if (!feed && !isToss)
+        marketTick({ symbol: payload, ...demoTick(stocks[payload].bars.at(-1).close, Date.now()) });
+    }
+    watch.add(payload);
+    select(payload);
+  } else if (type === 'remove') {
+    if (watch.size <= 1) return '한 종목 이상 남겨주세요.';
+    if (
+      [accounts.demo, accounts.kis, accounts.toss].some(
+        (a) => a.positions[payload] || a.orders.some((o) => isOpen(o) && o.symbol === payload),
+      )
+    )
+      return '보유 중이거나 미체결 주문이 있는 종목은 유지해 주세요.';
+    const i = STOCKS.findIndex((s) => s.symbol === payload);
+    if (i < 0) return '이미 삭제된 종목입니다.';
+    STOCKS.splice(i, 1);
+    watch.delete(payload);
+    delete stocks[payload];
+    select(selected === payload ? [...watch][0] : selected);
+  } else if (type === 'connect') {
+    if (connecting) return '이미 연결 중입니다.';
+    connecting = true;
+    try {
+      const source = await kis.connect(payload, {
+        tick(t) {
+          if (feed === source) marketTick(t);
+        },
+        status(value) {
+          if (feed !== source) return;
+          feedStatus = value;
+          if (value !== '구독 중') for (const s of Object.values(stocks)) s.book = null;
+        },
+      });
+      changeMode(source);
+    } catch {
+      return '인증에 실패했습니다. 실전용 키와 인터넷 연결을 확인하고 1분 후 재시도하세요.';
+    } finally {
+      connecting = false;
+    }
+  } else if (type === 'demo' && !connecting) changeMode(null);
+  else if (type === 'select' && STOCKS.some((s) => s.symbol === payload)) select(payload);
+  else if (type === 'order' || type === 'cancel') {
+    if (failed || isToss || payload.mode !== (feed ? 'kis' : 'demo'))
+      return '계좌 상태를 다시 확인하세요.';
+    if (type === 'order') {
+      if (payload.symbol !== selected) return '선택한 종목을 확인하세요.';
+      if (
+        feed &&
+        payload.limit &&
+        new Set(
+          account.orders
+            .filter(isOpen)
+            .map((o) => o.symbol)
+            .concat(selected),
+        ).size >= kis.MAX_SUBSCRIPTIONS
+      )
+        return '시세 전환용 1건을 남기기 위해 미체결 지정가는 최대 40종목까지 가능해요.';
+      const result = submit(account, stocks[selected].book, payload, Date.now());
+      if (typeof result === 'string') return result;
+    } else {
+      const order = account.orders.find((o) => o.id === payload.id && isOpen(o));
+      if (!order) return '이미 처리된 주문입니다.';
+      order.closed = '취소';
+    }
+    save();
+  }
+  return null;
+}
+function boot() {
+  file = join(app.getPath('userData'), 'practice-v1.json');
+  try {
+    accounts = fs.existsSync(file)
+      ? JSON.parse(fs.readFileSync(file, 'utf8'))
+      : { demo: emptyAccount(), kis: emptyAccount() };
+    accounts.toss ??= tossOrders.newAccount();
+    tossOrders.cancelPending(accounts.toss);
+    for (const a of [accounts.demo, accounts.kis]) {
+      if (!Number.isSafeInteger(a.cash) || !a.positions || !Array.isArray(a.orders)) throw Error();
+      closeOrders(a, '앱 종료');
+    }
+  } catch {
+    dialog.showErrorBox(
+      '계좌 불러오기 실패',
+      '기존 연습 기록을 보호하기 위해 앱을 종료합니다. ' + file,
+    );
+    return app.quit();
+  }
+  const cache = join(app.getPath('userData'), 'us-market.json');
+  try {
+    index = catalog.directory(JSON.parse(fs.readFileSync(cache, 'utf8')));
+  } catch {
+    index = catalog.directory(require('./catalog.json'));
+  }
+  if (app.isPackaged)
+    catalog
+      .refresh(cache)
+      .then((next) => {
+        index = next;
+      })
+      .catch(() => {
+        /* offline catalog */
+      });
+  if (accounts.watchlist?.length) STOCKS.splice(0, STOCKS.length, ...accounts.watchlist);
+  for (const a of [accounts.kis, accounts.demo, accounts.toss])
+    for (const symbol of Object.keys(a.positions)) {
+      if (!STOCKS.some((s) => s.symbol === symbol))
+        STOCKS.push(
+          defaults.find((s) => s.symbol === symbol) ?? {
+            ...index.get(symbol),
+            symbol,
+            base: 1000000,
+          },
+        );
+    }
+  watch = new Set(STOCKS.map((s) => s.symbol));
+  selected = STOCKS[0].symbol;
+  if (fs.existsSync(file) && !fs.existsSync(file + '.pre-1.1'))
+    fs.copyFileSync(file, file + '.pre-1.1', fs.constants.COPYFILE_EXCL);
+  changeMode(null);
+
+  Menu.setApplicationMenu(
+    process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+      : null,
+  );
+  win = new BrowserWindow({
+    width: 1380,
+    height: 910,
+    minWidth: 1080,
+    minHeight: 740,
+    backgroundColor: '#f4f6fa',
+    title: 'PaperDesk',
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      devTools: !app.isPackaged,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((wc, permission, respond) => respond(false));
+  ipcMain.handle('action', async (event, type, payload) => {
+    if (event.senderFrame !== win.webContents.mainFrame) return;
+    let error;
+    try {
+      error = await action(type, payload);
+    } catch {
+      error = '변경을 저장하지 못했어요.';
+    }
+    send();
+    return error;
+  });
+  ipcMain.handle('lookup', (event, q) =>
+    event.senderFrame === win.webContents.mainFrame && typeof q === 'string'
+      ? catalog.search(index, q)
+      : [],
+  );
+  const handlers = {
+    ...toss.handlers,
+    'market:connect': async (input) => {
+      if (input?.provider !== 'toss-fixture' || connecting)
+        return { success: false, data: null, error: { code: 'AUTH_FAILED' } };
+      changeMode(null, true);
+      await toss.start();
+      return { success: true, data: { status: 'fixture' }, error: null };
+    },
+  };
+  for (const [channel, handler] of Object.entries(handlers))
+    ipcMain.handle(channel, async (event, input) => {
+      if (event.senderFrame !== win.webContents.mainFrame)
+        return { success: false, data: null, error: { code: 'INVALID_ORDER' } };
+      try {
+        return await handler(input);
+      } catch (error) {
+        return {
+          success: false,
+          data: null,
+          error: {
+            code: error.message === 'PERSIST_FAILED' ? 'PERSIST_FAILED' : 'DATA_UNAVAILABLE',
+          },
+        };
+      } finally {
+        send();
+      }
+    });
+  win.loadFile(join(__dirname, 'index.html'));
+  setInterval(demo, 1800);
+  setInterval(send, 500);
+  app.on('before-quit', () => {
+    feed?.stop();
+    if (isToss) {
+      try {
+        toss.stop();
+      } catch {
+        return;
+      }
+    } else closeOrders(account, '앱 종료');
+    save();
+  });
+}
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => {
+    win?.restore();
+    win?.focus();
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(boot);
+}

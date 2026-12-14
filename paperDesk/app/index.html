@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>PaperDesk · 미국 주식 모의투자</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="chart.js"></script>
+    <script defer src="screen.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" width="34">
+          <rect width="36" height="36" rx="10" fill="#3182f6" />
+          <path d="M8 25V15l5-3v13zm8-5V10l5-3v13zm8 5V13l5-3v15z" fill="white" /></svg
+        >PaperDesk
+      </div>
+      <span class="label">미국 주식 연습장 · 가상 계좌</span>
+      <button id="toss-mode">토스 분봉 연습</button><button id="toss-next" hidden>1분 진행</button
+      ><span id="clock"></span><span id="mode"></span>
+      <button id="settings">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="m8 8 8 8m-6-6 4-4 4 4-4 4M5 11l-1 1a5 5 0 0 0 7 7l1-1m0-12 1-1a5 5 0 0 1 7 7l-1 1"
+          /></svg
+        ><span id="connection">KIS 연결</span>
+      </button>
+    </header>
+    <main>
+      <section id="metrics">
+        <div>
+          <small
+            ><svg viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 12 3v9zM16 3q4 1 5 5h-5z" /></svg>총
+            평가자산</small
+          ><strong id="total"></strong><span id="return"></span>
+        </div>
+        <div><small>주문 가능 금액</small><strong id="cash"></strong></div>
+        <div><small>평가손익</small><strong id="unrealized"></strong></div>
+        <div><small>실현손익</small><strong id="realized"></strong></div>
+        <button id="info" title="연습 규칙 보기">?</button>
+      </section>
+      <section id="watch">
+        <h2>관심 종목 <span id="count"></span></h2>
+        <label id="filter"
+          ><svg viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="7" />
+            <path d="m15 15 6 6" /></svg
+          ><input
+            id="search"
+            placeholder="미국 전체 종목 검색"
+            type="search"
+            aria-label="미국 전체 종목 검색"
+        /></label>
+        <div id="results" hidden></div>
+        <div id="stocks"></div>
+        <div class="empty" id="noResults" hidden>일치하는 종목이 없어요</div>
+      </section>
+      <section id="market">
+        <div class="row">
+          <div id="badge"></div>
+          <div>
+            <div class="row">
+              <h1 id="name"></h1>
+              <button id="remove" title="관심 종목에서 삭제">★</button>
+            </div>
+            <small id="exchange"></small>
+          </div>
+          <div class="right"><strong id="price"></strong><b id="change"></b></div>
+        </div>
+        <nav class="row">
+          <div id="interval" class="switch">
+            <button class="active">1분</button><button>5분</button><button>15분</button>
+          </div>
+          <span id="barTime"></span>
+          <div id="style" class="switch">
+            <button class="active" title="캔들 차트">
+              <svg viewBox="0 0 24 24">
+                <path d="M7 2v4m0 10v5m10-17v6m0 8v4M4 6h6v10H4zM14 10h6v8h-6z" />
+              </svg>
+            </button>
+            <button title="라인 차트">
+              <svg viewBox="0 0 24 24"><path d="m2 18 7-9 5 5 8-10" /></svg>
+            </button>
+          </div>
+        </nav>
+        <div id="ohlc"></div>
+        <div id="plot"><canvas aria-label="가격 및 거래량 차트"></canvas></div>
+      </section>
+      <section id="ticket">
+        <h2>모의 주문 <span id="ticker"></span></h2>
+        <div id="side" class="switch">
+          <button class="active">매수</button><button>매도</button>
+        </div>
+        <div id="depth">
+          <div><span>최우선 호가</span><span>가격 (USD)</span><span>잔량</span></div>
+          <button id="ask" class="down" title="매도호가를 지정가로 입력"></button>
+          <button id="bid" class="up" title="매수호가를 지정가로 입력"></button>
+        </div>
+        <small id="age"></small>
+        <form id="order">
+          <div class="row">
+            <b>주문 유형</b>
+            <div class="switch" id="kind">
+              <button type="button" class="active">시장가</button
+              ><button type="button">지정가</button>
+            </div>
+          </div>
+          <label for="limit">주문 가격</label>
+          <div class="field">
+            <input
+              type="number"
+              id="limit"
+              step="0.0001"
+              min="0.0001"
+              max="1000000"
+              disabled
+              required
+              placeholder="시장 최우선 가격"
+            /><span>USD</span>
+          </div>
+          <label for="qty">주문 수량</label>
+          <div class="field">
+            <button id="minus" type="button" aria-label="한 주 빼기">−</button
+            ><input id="qty" type="number" min="1" max="100000" step="1" value="1" required /><span
+              >주</span
+            ><button id="plus" type="button" aria-label="한 주 더하기">+</button>
+          </div>
+          <div id="percent">
+            <button type="button">10%</button><button type="button">25%</button
+            ><button type="button">50%</button><button type="button">최대</button>
+          </div>
+          <div class="row muted"><span id="capacityLabel"></span><b id="capacity"></b></div>
+          <div class="row"><b>예상 주문 금액</b><strong id="estimate"></strong></div>
+          <button id="submit"></button>
+          <small>실제 돈이 나가지 않아요</small>
+        </form>
+      </section>
+      <section id="portfolio">
+        <div class="row">
+          <div id="tabs">
+            <button class="active">보유 주식 <span id="holdingCount"></span></button
+            ><button>미체결 <span id="pendingCount"></span></button><button>주문 내역</button>
+          </div>
+          <small>USD 기준</small>
+        </div>
+        <div id="records"></div>
+      </section>
+    </main>
+    <dialog id="login">
+      <button class="close" aria-label="닫기">×</button>
+      <h2>한국투자증권 시세 연결</h2>
+      <p>
+        <b>가상 계좌로만 거래해요.</b> 실제 계좌 조회나 주문 전송은 하지 않아요. KIS 실전투자용 키는
+        시세 조회와 인증에만 사용해요. 앱을 종료하면 키가 사라집니다.
+      </p>
+      <form id="keys" autocomplete="off">
+        <label for="key">App Key</label
+        ><input required type="password" id="key" autocomplete="off" />
+        <label for="secret">App Secret</label
+        ><input required type="password" id="secret" autocomplete="off" />
+        <p>
+          인증과 분봉 조회는 HTTPS를 사용합니다. 실시간 시세는 KIS의 암호화되지 않은 WebSocket으로
+          접속키를 전송하므로 신뢰할 수 있는 네트워크에서만 연결하세요.
+        </p>
+        <p>
+          모드를 전환하면 미체결 주문은 취소됩니다. 두 가상 계좌의 잔고와 거래 내역은 각각
+          유지됩니다.
+        </p>
+        <div id="error" class="up"></div>
+        <button class="primary" id="connect">시세 연결하기</button>
+      </form>
+      <button id="demo">데모 시세로 돌아가기</button>
+    </dialog>
+    <dialog id="help">
+      <button class="close" aria-label="닫기">×</button>
+      <h2>모의투자 연습 규칙</h2>
+      <p>
+        데모는 무작위로 만든 시세입니다. KIS 연결 후에는 실제 미국 주식 시세로 연습합니다. 각 계좌의
+        시작 금액은 $10,000입니다.
+      </p>
+      <p>
+        <b>시장가</b>는 매수 시 최저 매도가에, 매도 시 최고 매수가에 잔량만큼 체결하고 나머지는
+        취소합니다.
+      </p>
+      <p>
+        <b>지정가</b>는 조건을 충족하는 호가가 들어올 때만 체결합니다. 미체결 수량에 해당하는
+        현금이나 주식은 예약됩니다. 미체결 탭에서 취소할 수 있으며 앱을 닫거나 계좌를 전환하면 자동
+        취소됩니다.
+      </p>
+      <p>
+        호가를 누르면 지정가를 입력합니다. 잔량은 모의 체결분을 제외한 수량입니다. 10초 이상 지난
+        호가는 사용하지 않습니다. 시각은 미국 동부 기준입니다.
+      </p>
+      <p>
+        최우선 1호가만 사용하므로 시장 전체의 유동성이나 대기 순위를 반영하지 못합니다. 수수료,
+        세금과 환율은 제외합니다. 평가는 마지막 수신 가격을 사용합니다.
+      </p>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
