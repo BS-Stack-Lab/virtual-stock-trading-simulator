@@ -88,6 +88,71 @@ async function run() {
       (await page.evaluate(() => window.desk.paperSnapshot())).data.orders.at(-1).state,
       'canceled',
     );
+    await instance.evaluate(() => {
+      let at = Date.parse('2026-12-15T15:00:00Z');
+      globalThis.advanceTossTestClock = () => {
+        at += 120000;
+      };
+      Date.now = () => at;
+      const calls = [];
+      globalThis.tossTestCalls = calls;
+      globalThis.fetch = async (url, options) => {
+        const target = new URL(url);
+        calls.push([target.origin, target.pathname, options.method]);
+        if (target.origin !== 'https://openapi.tossinvest.com') throw Error('unexpected host');
+        if (target.pathname === '/oauth2/token' && options.method === 'POST')
+          return new Response(JSON.stringify({ access_token: 'mocktoken', expires_in: 3600 }));
+        if (target.pathname !== '/api/v1/candles' || options.method !== 'GET')
+          throw Error('unexpected endpoint');
+        const candles = [0, 1, 2].map((i) => ({
+          timestamp: new Date(at - i * 60000).toISOString(),
+          openPrice: '100.25',
+          highPrice: '103',
+          lowPrice: '99',
+          closePrice: '101',
+          volume: '12',
+          currency: 'USD',
+        }));
+        return new Response(JSON.stringify({ result: { candles, nextBefore: null } }));
+      };
+    });
+    await click('#toss-live');
+    await fill('#toss-id', 'fixture-id');
+    await fill('#toss-secret', 'fixture-secret');
+    await click('#toss-connect');
+    await page.waitForFunction(() =>
+      document.getElementById('mode').textContent.includes('실제 1분봉'),
+    );
+    await click('#paper-new');
+    await fill('#paper-name', '소액 연습');
+    await fill('#paper-funds', '321.50');
+    await click('#paper-form button');
+    await page.waitForFunction(() =>
+      document.getElementById('cash').textContent.includes('321.50'),
+    );
+    const accountId = await page.locator('#paper-account').inputValue();
+    await click('#submit');
+    await page.waitForFunction(() => document.getElementById('pendingCount').textContent === '1');
+    await instance.evaluate(() => globalThis.advanceTossTestClock());
+    await click('#NVDA');
+    await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
+    assert.match(await text('#cash'), /221.25/);
+    await page.locator('#paper-account').selectOption({ label: '기본 시세 연습 계좌' });
+    await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '0');
+    assert.match(await text('#cash'), /10,000.00/);
+    await page.locator('#paper-account').selectOption(accountId);
+    await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
+    const calls = await instance.evaluate(() => globalThis.tossTestCalls);
+    assert.equal(calls.filter(([, endpoint]) => endpoint === '/oauth2/token').length, 1);
+    assert.ok(
+      calls.every(
+        ([host, endpoint, method]) =>
+          host === 'https://openapi.tossinvest.com' &&
+          (endpoint === '/oauth2/token'
+            ? method === 'POST'
+            : endpoint === '/api/v1/candles' && method === 'GET'),
+      ),
+    );
     assert.deepEqual(errors, []);
     process.stdout.write('Desktop checks passed. ' + profile + '\n');
   } finally {
@@ -97,6 +162,9 @@ async function run() {
   const saved = JSON.parse(fs.readFileSync(file));
   assert.equal(saved.kis.cash, legacy.kis.cash);
   assert.equal(saved.toss.fills.length, 1);
+  assert.equal(saved.tossAccounts[saved.tossSelected.live].cash, 2212500);
+  assert.equal(saved.tossAccounts[saved.tossSelected.live].fills[0].source, 'toss-candle-live');
+  assert.ok(!JSON.stringify(saved).includes('fixture-secret'));
   assert.equal(saved.demo.positions['BRK/B'].shares, 1);
   const restart = await launch();
   try {

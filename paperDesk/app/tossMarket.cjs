@@ -34,7 +34,11 @@ function parseCandles(result) {
   return [...bars.values()].sort((a, b) => a.time - b.time);
 }
 
-function createClient(transport, now = Date.now) {
+function createClient(
+  transport,
+  now = Date.now,
+  credentials = { clientId: 'fixture', clientSecret: 'fixture' },
+) {
   let token,
     expires = 0,
     issuing,
@@ -65,8 +69,8 @@ function createClient(transport, now = Date.now) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'client_credentials',
-        client_id: 'fixture',
-        client_secret: 'fixture',
+        client_id: credentials.clientId,
+        client_secret: credentials.clientSecret,
       }),
     })
       .then((body) => {
@@ -154,4 +158,30 @@ function fixtureTransport(getReplayTime) {
     return reply({ result: { candles, nextBefore: candles.at(-1)?.timestamp ?? null } });
   };
 }
-module.exports = { MINUTE, OPEN, CLOSE, SOURCE, parseCandles, createClient, fixtureTransport };
+function liveTransport(signal, fetcher = fetch) {
+  return (path, options) => {
+    const url = new URL(path, 'https://openapi.tossinvest.com');
+    const allowed =
+      url.origin === 'https://openapi.tossinvest.com' &&
+      ((url.pathname === '/oauth2/token' && !url.search && options.method === 'POST') ||
+        (url.pathname === '/api/v1/candles' &&
+          options.method === 'GET' &&
+          url.searchParams.get('interval') === '1m'));
+    if (!allowed) throw Error('DATA_UNAVAILABLE');
+    return fetcher(url, {
+      ...options,
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    });
+  };
+}
+module.exports = {
+  liveTransport,
+  MINUTE,
+  OPEN,
+  CLOSE,
+  SOURCE,
+  parseCandles,
+  createClient,
+  fixtureTransport,
+};

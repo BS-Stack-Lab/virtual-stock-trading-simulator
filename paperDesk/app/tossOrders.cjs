@@ -2,16 +2,25 @@ const { randomUUID } = require('node:crypto');
 const { emptyAccount } = require('./exchange.cjs');
 const { MINUTE, OPEN, CLOSE, SOURCE } = require('./tossMarket.cjs');
 
-function newAccount() {
+function newAccount({ id = 'toss', name = '기본 합성 계좌', source = 'fixture', amount } = {}) {
   const account = emptyAccount();
   return {
     ...account,
-    id: 'toss',
+    id,
+    name,
+    source,
+    cash: amount ?? account.cash,
     mode: 'toss-candle',
     currency: 'USD',
     fills: [],
     cashEntries: [
-      { id: 'initial', deltaUnits: account.cash, kind: 'initial', createdAtUtc: Date.now() },
+      {
+        id: 'initial',
+        accountId: id,
+        deltaUnits: amount ?? account.cash,
+        kind: 'initial',
+        createdAtUtc: Date.now(),
+      },
     ],
   };
 }
@@ -21,7 +30,7 @@ const answer = (order) => ({
   eligibleBarAt: order.eligibleBarAt,
 });
 
-function submit(account, request, now) {
+function submit(account, request, now, session = { open: OPEN, close: CLOSE }) {
   const { requestId, instrumentId, side, qty } = request;
   if (
     typeof requestId !== 'string' ||
@@ -39,17 +48,19 @@ function submit(account, request, now) {
     return answer(existing);
   }
   const eligibleBarAt = Math.floor(now / MINUTE) * MINUTE + MINUTE;
-  if (now < OPEN || eligibleBarAt >= CLOSE) throw Error('INVALID_ORDER');
+  if (!session || now < session.open || eligibleBarAt >= session.close)
+    throw Error('INVALID_ORDER');
   const order = {
     id: randomUUID(),
     requestId,
-    accountId: 'toss',
+    accountId: account.id,
     symbol: instrumentId,
     side,
     qty,
     at: now,
     acceptedAtUtc: now,
     eligibleBarAt,
+    sessionClose: session.close,
     remaining: qty,
     limit: 0,
     amount: 0,
@@ -76,9 +87,15 @@ function settle(account, instrumentId, bars, now) {
   const byStart = new Map(bars.map((bar) => [bar.time, bar]));
   for (const order of account.orders) {
     if (order.state !== 'pending' || order.symbol !== instrumentId) continue;
+    const expires = (order.sessionClose ?? CLOSE) + (account.source === 'live' ? MINUTE : 0);
+    if (account.source === 'live' && now >= expires) {
+      close(order, 'expired', '적격 분봉 미확인');
+      changed = true;
+      continue;
+    }
     const bar = byStart.get(order.eligibleBarAt);
     if (!bar || bar.end > now) {
-      if (now >= CLOSE) {
+      if (now >= expires) {
         close(order, 'expired', '적격 분봉 미확인');
         changed = true;
       }
@@ -112,11 +129,11 @@ function settle(account, instrumentId, bars, now) {
       priceUnits: bar.open,
       barAtUtc: bar.time,
       recordedAtUtc: now,
-      source: SOURCE,
+      source: account.source === 'live' ? 'toss-candle-live' : SOURCE,
     });
     account.cashEntries.push({
       id: order.id,
-      accountId: 'toss',
+      accountId: account.id,
       fillOrderId: order.id,
       deltaUnits: buy ? -amount : amount,
       kind: 'fill',
