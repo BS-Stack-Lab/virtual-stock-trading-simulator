@@ -220,6 +220,11 @@ function suggest(value) {
 function render(next) {
   const first = !state;
   const reset = state?.selected !== next.selected || state?.mode !== next.mode;
+  if (state && state.selected !== next.selected) {
+    recent.delete(next.selected);
+    recent.add(next.selected);
+    if (recent.size > 40) recent.delete(recent.values().next().value);
+  }
   state = next;
   stock = state.stocks.find((s) => s.symbol === state.selected);
   if (reset) {
@@ -286,6 +291,7 @@ function render(next) {
   chart();
   renderOrder();
   renderPortfolio();
+  renderRight();
 }
 const koreaTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -480,12 +486,15 @@ $('toss-keys').onsubmit = async (event) => {
     provider: 'toss-live',
     clientId: $('toss-id').value.trim(),
     clientSecret: $('toss-secret').value.trim(),
+    remember: $('toss-remember').checked,
   });
   $('toss-keys').reset();
   try {
     const result = await request;
-    if (result.success) $('toss-login').close();
-    else $('toss-error').textContent = paperError(result.error.code);
+    if (result.success) {
+      $('toss-login').close();
+      if (result.data.warning) notify('시세에 연결했지만 키를 보안 저장소에 저장하지 못했어요.');
+    } else $('toss-error').textContent = paperError(result.error.code);
   } finally {
     button.disabled = false;
   }
@@ -566,7 +575,20 @@ $('demo').onclick = async () => {
 subscribe(render);
 action('ready');
 
-$('my-page').onclick = () => $('my-page-dialog').showModal();
+function showPage(profile) {
+  $('workspace').hidden = profile;
+  $('my-page-dialog').hidden = !profile;
+  $('my-page').setAttribute('aria-pressed', String(profile));
+  $('workspace-tab').setAttribute('aria-pressed', String(!profile));
+  if (!profile) chart();
+}
+$('my-page').onclick = () => showPage(true);
+$('workspace-tab').onclick = () => showPage(false);
+$('my-connect').onclick = () => $('toss-live').click();
+$('toss-forget').onclick = async () => {
+  const error = await action('toss-forget');
+  if (error) notify(error);
+};
 async function update(type) {
   const check = $('update-check'),
     install = $('update-install'),
@@ -594,3 +616,98 @@ async function update(type) {
 }
 $('update-check').onclick = () => update('update-check');
 $('update-install').onclick = () => update('update-install');
+
+let rightPanel = 'invest';
+const recent = new Set();
+const panelNames = {
+  invest: '내 투자',
+  watch: '관심 종목',
+  recent: '최근 본 종목',
+  live: '실시간 시세',
+  order: '가상 주문',
+};
+function renderRight() {
+  if (!state) return;
+  $('right-title').textContent = panelNames[rightPanel];
+  $('ticket').hidden = rightPanel !== 'order';
+  $('right-content').hidden = rightPanel === 'order';
+  $('right-summary').hidden = rightPanel !== 'invest';
+  $('right-cash').textContent = dollars(state.account.cash);
+  const list = $('right-list');
+  list.hidden = ['invest', 'order'].includes(rightPanel);
+  $('right-sort-label').hidden = rightPanel !== 'live';
+  $('right-feed-note').hidden = rightPanel !== 'live';
+  $('right-feed-note').textContent =
+    state.mode === 'demo' ? '데모 시세 · 조회한 종목' : '연결된 시세 · 조회한 종목';
+  $('saved-connection').textContent =
+    state.tossConnection.status ||
+    (state.tossConnection.remembered
+      ? '이 기기에 저장된 토스 연결이 있어요.'
+      : '저장된 토스 연결이 없어요.');
+  $('toss-forget').disabled = !state.tossConnection.remembered;
+  if (list.hidden) return;
+  const quotes = state.stocks.filter((item) => item.bars.length || item.book);
+  const order = $('right-sort').value;
+  const movement = (item) => {
+    const previous = item.bars.at(-2)?.close;
+    return previous ? (price(item) / previous - 1) * 100 : 0;
+  };
+  const score = (item) =>
+    order === 'volume'
+      ? (item.bars.at(-1)?.volume ?? 0)
+      : order === 'rising'
+        ? movement(item)
+        : -movement(item);
+  const symbols =
+    rightPanel === 'watch'
+      ? state.watch
+      : rightPanel === 'recent'
+        ? [...recent].reverse()
+        : quotes.sort((a, b) => score(b) - score(a)).map((item) => item.symbol);
+  const rows = symbols.map((symbol) => {
+    const item = state.stocks.find((stock) => stock.symbol === symbol);
+    const button = document.createElement('button');
+    button.className = 'side-stock';
+    button.dataset.sideSymbol = symbol;
+    const name = document.createElement('span');
+    name.textContent = item?.name ?? symbol;
+    const value = document.createElement('small');
+    value.textContent = item ? dollars(price(item)) : '—';
+    button.append(name, value);
+    return button;
+  });
+  if (!rows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'side-empty';
+    empty.textContent =
+      rightPanel === 'recent'
+        ? '최근 본 종목이 없어요'
+        : rightPanel === 'watch'
+          ? '관심 종목이 없어요'
+          : '표시할 시세가 없어요';
+    rows.push(empty);
+  }
+  const signature = rows
+    .map((row) => (row.dataset.sideSymbol ?? '') + ':' + row.textContent)
+    .join('|');
+  if (list.dataset.signature !== signature) {
+    list.dataset.signature = signature;
+    list.replaceChildren(...rows);
+  }
+}
+$('right-list').onclick = (event) => {
+  const symbol = event.target.closest('[data-side-symbol]')?.dataset.sideSymbol;
+  if (symbol) void action('select', symbol);
+};
+function openPanel(name) {
+  rightPanel = name;
+  for (const button of $('right-tabs').children)
+    button.setAttribute('aria-pressed', String(button.dataset.panel === name));
+  renderRight();
+}
+$('right-tabs').onclick = (event) => {
+  const panel = event.target.closest('[data-panel]')?.dataset.panel;
+  if (panel) openPanel(panel);
+};
+$('right-trade').onclick = () => openPanel('order');
+$('right-sort').onchange = renderRight;

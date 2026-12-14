@@ -27,9 +27,23 @@ async function run() {
     assert.match(await page.locator('#clock').innerText(), /뉴욕.*ET/);
     assert.match(await page.locator('#korea-clock').innerText(), /한국.*KST/);
     assert.equal(await page.locator('#toss-mode').count(), 0);
+    await page.screenshot({ path: path.join(profile, 'invest.png'), scale: 'css' });
     await page.locator('#my-page').click();
     assert.equal(await page.locator('#update-check').isVisible(), true);
-    await page.locator('#my-page-dialog .close').click();
+    await page.screenshot({ path: path.join(profile, 'profile.png'), scale: 'css' });
+    await page.locator('#workspace-tab').click();
+    await page.locator('[data-panel="recent"]').click();
+    assert.match(await page.locator('#right-list').innerText(), /최근 본 종목이 없어요/);
+    await page.screenshot({ path: path.join(profile, 'recent.png'), scale: 'css' });
+    await page.locator('[data-panel="watch"]').click();
+    assert.match(await page.locator('#right-list').innerText(), /엔비디아/);
+    assert.equal(await page.locator('#market').isVisible(), true);
+    await page.screenshot({ path: path.join(profile, 'watch.png'), scale: 'css' });
+    await page.locator('[data-panel="live"]').click();
+    await page.locator('#right-sort').selectOption('rising');
+    assert.ok((await page.locator('#right-list [data-side-symbol]').count()) > 0);
+    await page.screenshot({ path: path.join(profile, 'live.png'), scale: 'css' });
+    await page.locator('[data-panel="order"]').click();
     assert.equal(await page.locator('#results [data-ticker]').count(), 60);
     await page.locator('#next-page').click();
     await page.waitForFunction(() =>
@@ -80,6 +94,7 @@ async function run() {
     assert.ok(await page.locator('#login').isVisible());
     await click('#login .close');
     await page.reload();
+    await page.locator('[data-panel="order"]').click();
     await page.waitForSelector('#results [data-ticker]');
     await click('#tabs button:last-child');
     assert.match(await text('#records'), /취소/);

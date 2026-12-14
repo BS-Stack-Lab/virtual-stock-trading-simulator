@@ -1060,3 +1060,202 @@ main {
 #update-status {
   min-height: 22px;
 }
+.app-nav {
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+.app-nav button {
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--dim);
+}
+.app-nav button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--blue50);
+}
+#workspace {
+  grid-template-columns: minmax(280px, 1.2fr) minmax(315px, 1fr) minmax(315px, 0.9fr);
+  grid-template-rows: 96px minmax(0, 1fr);
+  grid-template-areas: 'metrics metrics side' 'watch market side';
+  min-height: 560px;
+  gap: 10px;
+}
+#right-pane {
+  grid-area: side;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px;
+  grid-template-rows: minmax(0, 1fr) minmax(150px, 27%);
+  background: #edf1f7;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+#right-tabs {
+  grid-column: 2;
+  grid-row: 1/-1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 10px 5px;
+  border-left: 1px solid var(--line);
+}
+#right-tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  color: var(--dim);
+  padding: 8px 0;
+  font-size: 11px;
+  border-radius: 10px;
+}
+#right-tabs button span {
+  font-size: 20px;
+  line-height: 1;
+}
+#right-tabs button[aria-pressed='true'] {
+  background: white;
+  color: var(--blue700);
+  box-shadow: 0 1px 3px #182a4816;
+}
+#right-content,
+#ticket {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+  overflow: auto;
+}
+#right-content {
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#right-summary {
+  display: grid;
+  gap: 8px;
+  background: white;
+  padding: 14px;
+  border-radius: 12px;
+}
+#right-trade {
+  justify-self: start;
+  color: var(--blue700);
+  padding: 5px 0;
+}
+#right-sort-label {
+  order: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+#right-list {
+  order: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.side-stock {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 12px 8px;
+  border-radius: 9px;
+}
+.side-stock span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-stock small {
+  white-space: nowrap;
+}
+.side-empty {
+  margin: 25px 0;
+  color: var(--dim);
+  text-align: center;
+}
+#right-pane #portfolio {
+  grid-column: 1;
+  grid-row: 2;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: #edf1f7;
+}
+#right-pane #portfolio > .row {
+  padding: 0 7px;
+}
+#right-pane #portfolio > .row > small {
+  display: none;
+}
+#right-pane #tabs {
+  gap: 9px;
+  white-space: nowrap;
+}
+#right-pane #tabs button {
+  font-size: 11px;
+}
+#right-pane #ticket {
+  border: 0;
+  border-radius: 0;
+  padding: 12px;
+}
+#my-page-dialog {
+  width: min(720px, 95%);
+  margin: 26px auto;
+  padding: 24px;
+  background: white;
+}
+.profile-card {
+  background: #f5f7fa;
+  border-radius: 14px;
+  padding: 16px;
+  margin: 14px 0;
+}
+.profile-card .primary {
+  width: auto;
+  padding: 8px 16px;
+}
+#toss-forget {
+  margin-left: 10px;
+  padding: 8px;
+  color: var(--dim);
+}
+#toss-keys #toss-remember {
+  display: inline-block;
+  width: auto;
+  margin: 0 5px 0 0;
+  vertical-align: middle;
+}
+#right-list:has(.side-empty) {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+.side-empty {
+  margin: 0;
+  padding: 14px;
+}
+#right-sort {
+  max-width: 100%;
+  appearance: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 8px;
+  color: var(--ink);
+  background: #f8fafc;
+  font: inherit;
+}
+#right-sort-label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.side-stock {
+  min-height: 44px;
+}

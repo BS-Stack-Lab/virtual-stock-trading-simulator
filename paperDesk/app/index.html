@@ -23,8 +23,11 @@
       <button id="toss-live">토스 API 연결</button>
       <div id="market-clocks"><span id="clock"></span><span id="korea-clock"></span></div>
       <span id="mode"></span>
-      <button id="my-page">마이페이지</button
-      ><button id="settings">
+      <nav class="app-nav" aria-label="화면">
+        <button id="workspace-tab" aria-pressed="true">투자 화면</button>
+        <button id="my-page" aria-pressed="false">마이페이지</button>
+      </nav>
+      <button id="settings">
         <svg viewBox="0 0 24 24">
           <path
             d="m8 8 8 8m-6-6 4-4 4 4-4 4M5 11l-1 1a5 5 0 0 0 7 7l1-1m0-12 1-1a5 5 0 0 1 7 7l-1 1"
@@ -32,7 +35,7 @@
         ><span id="connection">KIS 연결</span>
       </button>
     </header>
-    <main>
+    <main id="workspace">
       <section id="metrics">
         <div>
           <small
@@ -103,79 +106,128 @@
         <div id="ohlc"></div>
         <div id="plot"><canvas aria-label="가격 및 거래량 차트"></canvas></div>
       </section>
-      <section id="ticket">
-        <h2>모의 주문 <span id="ticker"></span></h2>
-        <div id="paper-account-controls" hidden>
-          <label for="paper-account">가상 계좌</label
-          ><select id="paper-account"></select
-          ><button type="button" id="paper-new">계좌 추가</button>
+      <aside id="right-pane" aria-label="투자 사이드바">
+        <div id="right-content">
+          <h2 id="right-title">내 투자</h2>
+          <div id="right-summary">
+            <small>가상 계좌 · USD</small><strong id="right-cash"></strong
+            ><button id="right-trade">가상 주문 열기</button>
+          </div>
+          <small id="right-feed-note" hidden></small>
+          <div id="right-list" hidden></div>
+          <label id="right-sort-label" hidden
+            >정렬
+            <select id="right-sort">
+              <option value="volume">최근 분봉 거래량</option>
+              <option value="rising">직전 봉 상승률</option>
+              <option value="falling">직전 봉 하락률</option>
+            </select></label
+          >
         </div>
-        <div id="side" class="switch">
-          <button class="active">매수</button><button>매도</button>
-        </div>
-        <div id="depth">
-          <div><span>최우선 호가</span><span>가격 (USD)</span><span>잔량</span></div>
-          <button id="ask" class="down" title="매도호가를 지정가로 입력"></button>
-          <button id="bid" class="up" title="매수호가를 지정가로 입력"></button>
-        </div>
-        <small id="age"></small>
-        <form id="order">
-          <div class="row">
-            <b>주문 유형</b>
-            <div class="switch" id="kind">
-              <button type="button" class="active">시장가</button
-              ><button type="button">지정가</button>
+        <nav id="right-tabs" aria-label="투자 패널">
+          <button type="button" data-panel="invest" aria-pressed="true">
+            <span aria-hidden="true">▥</span>내 투자
+          </button>
+          <button type="button" data-panel="watch" aria-pressed="false">
+            <span aria-hidden="true">♥</span>관심
+          </button>
+          <button type="button" data-panel="recent" aria-pressed="false">
+            <span aria-hidden="true">◷</span>최근 본
+          </button>
+          <button type="button" data-panel="live" aria-pressed="false">
+            <span aria-hidden="true">↗</span>실시간
+          </button>
+          <button type="button" data-panel="order" aria-pressed="false">
+            <span aria-hidden="true">＋</span>주문
+          </button>
+        </nav>
+        <section id="ticket" hidden>
+          <h2>모의 주문 <span id="ticker"></span></h2>
+          <div id="paper-account-controls" hidden>
+            <label for="paper-account">가상 계좌</label
+            ><select id="paper-account"></select
+            ><button type="button" id="paper-new">계좌 추가</button>
+          </div>
+          <div id="side" class="switch">
+            <button class="active">매수</button><button>매도</button>
+          </div>
+          <div id="depth">
+            <div><span>최우선 호가</span><span>가격 (USD)</span><span>잔량</span></div>
+            <button id="ask" class="down" title="매도호가를 지정가로 입력"></button>
+            <button id="bid" class="up" title="매수호가를 지정가로 입력"></button>
+          </div>
+          <small id="age"></small>
+          <form id="order">
+            <div class="row">
+              <b>주문 유형</b>
+              <div class="switch" id="kind">
+                <button type="button" class="active">시장가</button
+                ><button type="button">지정가</button>
+              </div>
             </div>
+            <label for="limit">주문 가격</label>
+            <div class="field">
+              <input
+                type="number"
+                id="limit"
+                step="0.0001"
+                min="0.0001"
+                max="1000000"
+                disabled
+                required
+                placeholder="시장 최우선 가격"
+              /><span>USD</span>
+            </div>
+            <label for="qty">주문 수량</label>
+            <div class="field">
+              <button id="minus" type="button" aria-label="한 주 빼기">−</button
+              ><input
+                id="qty"
+                type="number"
+                min="1"
+                max="100000"
+                step="1"
+                value="1"
+                required
+              /><span>주</span><button id="plus" type="button" aria-label="한 주 더하기">+</button>
+            </div>
+            <div id="percent">
+              <button type="button">10%</button><button type="button">25%</button
+              ><button type="button">50%</button><button type="button">최대</button>
+            </div>
+            <div class="row muted"><span id="capacityLabel"></span><b id="capacity"></b></div>
+            <div class="row"><b>예상 주문 금액</b><strong id="estimate"></strong></div>
+            <button id="submit"></button>
+            <small>실제 돈이 나가지 않아요</small>
+          </form>
+        </section>
+        <section id="portfolio">
+          <div class="row">
+            <div id="tabs">
+              <button class="active">보유 주식 <span id="holdingCount"></span></button
+              ><button>미체결 <span id="pendingCount"></span></button><button>주문 내역</button>
+            </div>
+            <small>USD 기준</small>
           </div>
-          <label for="limit">주문 가격</label>
-          <div class="field">
-            <input
-              type="number"
-              id="limit"
-              step="0.0001"
-              min="0.0001"
-              max="1000000"
-              disabled
-              required
-              placeholder="시장 최우선 가격"
-            /><span>USD</span>
-          </div>
-          <label for="qty">주문 수량</label>
-          <div class="field">
-            <button id="minus" type="button" aria-label="한 주 빼기">−</button
-            ><input id="qty" type="number" min="1" max="100000" step="1" value="1" required /><span
-              >주</span
-            ><button id="plus" type="button" aria-label="한 주 더하기">+</button>
-          </div>
-          <div id="percent">
-            <button type="button">10%</button><button type="button">25%</button
-            ><button type="button">50%</button><button type="button">최대</button>
-          </div>
-          <div class="row muted"><span id="capacityLabel"></span><b id="capacity"></b></div>
-          <div class="row"><b>예상 주문 금액</b><strong id="estimate"></strong></div>
-          <button id="submit"></button>
-          <small>실제 돈이 나가지 않아요</small>
-        </form>
-      </section>
-      <section id="portfolio">
-        <div class="row">
-          <div id="tabs">
-            <button class="active">보유 주식 <span id="holdingCount"></span></button
-            ><button>미체결 <span id="pendingCount"></span></button><button>주문 내역</button>
-          </div>
-          <small>USD 기준</small>
-        </div>
-        <div id="records"></div>
-      </section>
+          <div id="records"></div>
+        </section>
+      </aside>
     </main>
-    <dialog id="my-page-dialog">
-      <button class="close" aria-label="닫기">×</button>
-      <h2>마이페이지</h2>
-      <p>PaperDesk 버전 및 업데이트</p>
-      <p id="update-status" role="status"></p>
-      <button id="update-check" class="primary">업데이트 확인</button>
-      <button id="update-install" class="primary" hidden>업데이트 설치</button>
-    </dialog>
+    <section id="my-page-dialog" aria-labelledby="profile-title" hidden>
+      <h2 id="profile-title">마이페이지</h2>
+      <div class="profile-card">
+        <h3>토스증권 연결</h3>
+        <p id="saved-connection" role="status"></p>
+        <button id="my-connect" class="primary">토스 API 연결</button>
+        <button id="toss-forget" type="button">저장된 연결 삭제</button>
+      </div>
+      <div class="profile-card">
+        <h3>앱 업데이트</h3>
+        <p id="update-status" role="status"></p>
+        <button id="update-check" class="primary">업데이트 확인</button>
+        <button id="update-install" class="primary" hidden>업데이트 설치</button>
+      </div>
+    </section>
     <dialog id="toss-login">
       <button class="close" aria-label="닫기">×</button>
       <h2>토스증권 API 연결</h2>
@@ -188,6 +240,9 @@
         ><input id="toss-id" type="password" required maxlength="1024" autocomplete="off" />
         <label for="toss-secret">Client secret</label
         ><input id="toss-secret" type="password" required maxlength="1024" autocomplete="off" />
+        <label id="remember-row"
+          ><input id="toss-remember" type="checkbox" /> 이 Mac 또는 PC에 연결 기억하기</label
+        >
         <small id="toss-error" role="status"></small>
         <button class="primary" id="toss-connect">1분봉 연결</button>
       </form>
