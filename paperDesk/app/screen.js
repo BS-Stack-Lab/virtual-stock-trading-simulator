@@ -1,9 +1,20 @@
 const $ = (id) => document.getElementById(id);
 const { action, subscribe } = window.desk;
 const fmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const dollars = (v) =>
-  Number.isFinite(v) ? (v < 0 ? '−' : '') + '$' + fmt.format(Math.abs(v) / 10000) : '—';
-const signed = (v) => (v > 0 ? '+' + dollars(v) : dollars(v));
+const wonFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
+function validRate(value) {
+  return Number.isFinite(value) && value >= 0.01 && value <= 100000;
+}
+let currency = localStorage.getItem('display-currency') === 'KRW' ? 'KRW' : 'USD';
+let exchangeRate = Number(localStorage.getItem('display-exchange-rate'));
+function money(v, usdFormatter = fmt) {
+  if (!Number.isFinite(v)) return '—';
+  const sign = v < 0 ? '−' : '';
+  const amount = Math.abs(v) / 10000;
+  if (currency === 'USD') return sign + '$' + usdFormatter.format(amount);
+  return validRate(exchangeRate) ? sign + wonFormat.format(amount * exchangeRate) + '원' : '—';
+}
+const signed = (v) => (v > 0 ? '+' + money(v) : money(v));
 const rate = (v) => (Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '');
 const tone = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
 const time = new Intl.DateTimeFormat('en-GB', {
@@ -28,7 +39,7 @@ const quoteFormat = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
 });
-const quotePrice = (v) => (Number.isFinite(v) ? '$' + quoteFormat.format(v / 10000) : '—');
+const quotePrice = (v) => money(v, quoteFormat);
 const pending = (o) => o.remaining && !o.closed;
 let state,
   stock,
@@ -66,7 +77,7 @@ function renderList() {
     if (!el) {
       el = document.createElement('button');
       el.id = s.symbol;
-      el.onclick = () => action('select', s.symbol);
+      el.onclick = () => selectAndOpen('select', s.symbol);
       $('stocks').append(el);
     }
     el.className = 'stock' + (s === stock ? ' active' : '');
@@ -79,7 +90,7 @@ function renderList() {
         '<small>' +
         s.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
         '</small></span><span class="right">' +
-        dollars(price(s)) +
+        money(price(s)) +
         '<small class="' +
         tone(s.rate) +
         '">' +
@@ -115,18 +126,18 @@ function renderPortfolio() {
     return [
       '<button data-symbol="' + symbol + '">' + symbol + '</button>',
       p.shares + '주',
-      dollars(p.cost / p.shares),
-      dollars(price(s)),
-      dollars(value),
+      money(p.cost / p.shares),
+      money(price(s)),
+      money(value),
       '<b class="' + tone(value - p.cost) + '">' + signed(value - p.cost) + '</b>',
     ];
   });
   const initial = a.cashEntries?.[0]?.deltaUnits ?? 100000000;
   const pnl = net - initial - a.realized;
-  $('total').textContent = dollars(net);
+  $('total').textContent = money(net);
   $('return').textContent = initial === 0 ? '—' : rate((net / initial - 1) * 100) || '시세 대기';
   $('return').className = tone(net - initial);
-  $('cash').textContent = dollars(state.funds.cash);
+  $('cash').textContent = money(state.funds.cash);
   $('unrealized').textContent = signed(pnl);
   $('unrealized').className = tone(pnl);
   $('realized').textContent = signed(a.realized);
@@ -206,13 +217,16 @@ function renderOrder() {
       : '최신 호가 대기 중 · 주문 중지';
   $('capacityLabel').textContent = isBuy ? '매수 가능' : '매도 가능';
   $('capacity').textContent = maximum().toLocaleString() + '주';
-  $('estimate').textContent = dollars($('qty').valueAsNumber * unitPrice());
+  $('estimate').textContent = money($('qty').valueAsNumber * unitPrice());
   $('submit').textContent = stock.symbol + (isBuy ? ' 모의 매수하기' : ' 모의 매도하기');
   $('submit').className = isBuy ? '' : 'sell';
   $('submit').disabled = (!toss && !b) || state.failed || (toss && !state.toss.canTrade);
 }
 function chart() {
-  if (stock) window.drawChart(stock, interval, isLine, cursor);
+  if (stock)
+    window.drawChart(stock, interval, isLine, cursor, (value) =>
+      currency === 'KRW' ? money(value) : (value / 10000).toFixed(2),
+    );
 }
 function suggest(value) {
   $('limit').value = value ? value / 10000 : '';
@@ -277,7 +291,7 @@ function render(next) {
     { NAS: 'NASDAQ', NYS: 'NYSE', AMS: 'AMEX' }[stock.exchange] +
     '  ·  USD';
   updateHTML('badge', logo(stock));
-  $('price').textContent = dollars(price(stock));
+  $('price').textContent = money(price(stock));
   $('change').textContent = toss
     ? stock.bars.length
       ? (state.toss.live ? '토스증권 · 최신 봉 ' : '합성 · 최신 봉 ') +
@@ -292,6 +306,7 @@ function render(next) {
   renderOrder();
   renderPortfolio();
   renderRight();
+  renderDetail();
 }
 const koreaTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -311,7 +326,7 @@ function updateCatalogPrices() {
   for (const button of $('results').querySelectorAll('[data-ticker]')) {
     const item = listed.get(button.dataset.ticker);
     button.classList.toggle('active', item?.symbol === state.selected);
-    button.lastElementChild.textContent = item ? dollars(price(item)) : '—';
+    button.lastElementChild.textContent = item ? money(price(item)) : '—';
   }
 }
 async function search() {
@@ -347,8 +362,7 @@ async function search() {
     const priceCell = document.createElement('span');
     button.append(name, exchange, priceCell);
     button.onclick = async () => {
-      const error = await action('browse', item.symbol);
-      if (error) notify(error);
+      await selectAndOpen('browse', item.symbol);
     };
     results.append(button);
   }
@@ -392,7 +406,7 @@ $('remove').onclick = async () => {
 };
 $('records').onclick = async (e) => {
   const { symbol, cancel } = e.target.dataset;
-  if (symbol) action('select', symbol);
+  if (symbol) void selectAndOpen('select', symbol);
   if (cancel && state.mode === 'toss') {
     const result = await window.desk.cancelPaper({ orderId: cancel, accountId: state.account.id });
     return notify(result.success ? '주문을 취소했어요' : paperError(result.error.code));
@@ -629,10 +643,11 @@ const panelNames = {
 function renderRight() {
   if (!state) return;
   $('right-title').textContent = panelNames[rightPanel];
-  $('ticket').hidden = rightPanel !== 'order';
-  $('right-content').hidden = rightPanel === 'order';
+  $('portfolio').hidden = !detailOpen && railCollapsed;
+  $('ticket').hidden = !detailOpen && (railCollapsed || rightPanel !== 'order');
+  $('right-content').hidden = railCollapsed || rightPanel === 'order';
   $('right-summary').hidden = rightPanel !== 'invest';
-  $('right-cash').textContent = dollars(state.account.cash);
+  $('right-cash').textContent = money(state.account.cash);
   const list = $('right-list');
   list.hidden = ['invest', 'order'].includes(rightPanel);
   $('right-sort-label').hidden = rightPanel !== 'live';
@@ -672,7 +687,7 @@ function renderRight() {
     const name = document.createElement('span');
     name.textContent = item?.name ?? symbol;
     const value = document.createElement('small');
-    value.textContent = item ? dollars(price(item)) : '—';
+    value.textContent = item ? money(price(item)) : '—';
     button.append(name, value);
     return button;
   });
@@ -697,17 +712,132 @@ function renderRight() {
 }
 $('right-list').onclick = (event) => {
   const symbol = event.target.closest('[data-side-symbol]')?.dataset.sideSymbol;
-  if (symbol) void action('select', symbol);
+  if (symbol) void selectAndOpen('select', symbol);
 };
 function openPanel(name) {
   rightPanel = name;
-  for (const button of $('right-tabs').children)
+  for (const button of $('right-tabs').querySelectorAll('[data-panel]'))
     button.setAttribute('aria-pressed', String(button.dataset.panel === name));
   renderRight();
 }
 $('right-tabs').onclick = (event) => {
   const panel = event.target.closest('[data-panel]')?.dataset.panel;
-  if (panel) openPanel(panel);
+  if (panel === 'order' && detailOpen) $('qty').focus();
+  else if (panel) {
+    setRailCollapsed(false);
+    openPanel(panel);
+  }
 };
-$('right-trade').onclick = () => openPanel('order');
+$('right-trade').onclick = () => {
+  if (detailOpen) $('qty').focus();
+  else openPanel('order');
+};
 $('right-sort').onchange = renderRight;
+
+let detailOpen = false;
+let railCollapsed = false;
+const ticketAnchor = document.createComment('ticket');
+const portfolioAnchor = document.createComment('portfolio');
+const depthAnchor = document.createComment('depth');
+$('ticket').before(ticketAnchor);
+$('portfolio').before(portfolioAnchor);
+$('depth').before(depthAnchor);
+
+function setRailCollapsed(value) {
+  railCollapsed = value;
+  $('workspace').classList.toggle('rail-collapsed', value);
+  const toggle = $('toggle-rail');
+  const label = value ? '우측 패널 펼치기' : '우측 패널 접기';
+  toggle.setAttribute('aria-expanded', String(!value));
+  toggle.setAttribute('aria-label', label);
+  toggle.title = label;
+  toggle.firstElementChild.textContent = value ? '«' : '»';
+  renderRight();
+  if (!value && detailOpen && rightPanel === 'order') openPanel('invest');
+}
+
+function renderDetail() {
+  if (!detailOpen || !state) return;
+  $('detail-name').textContent = stock.name;
+  $('detail-symbol').textContent = stock.symbol + ' · ' + stock.exchange + ' · USD';
+  $('detail-price').textContent = money(price(stock));
+  $('quote-source').textContent = stock.book
+    ? '최우선 매수·매도 호가'
+    : state.mode === 'toss'
+      ? '토스증권 분봉 시세 · 호가 미제공'
+      : '호가 수신 대기 중';
+  const bar = stock.bars.at(-1);
+  const stats = $('detail-statistics');
+  const rows = [
+    ['시가', money(bar?.open)],
+    ['고가', money(bar?.high)],
+    ['저가', money(bar?.low)],
+    ['종가', money(bar?.close)],
+    ['거래량', bar?.volume?.toLocaleString() ?? '—'],
+  ];
+  const text = rows.map(([key, value]) => '<dt>' + key + '</dt><dd>' + value + '</dd>').join('');
+  updateHTML(stats.id, text);
+  const holding = state.account.positions[stock.symbol];
+  $('detail-holdings').textContent = holding
+    ? holding.shares.toLocaleString() + '주 · 평균 ' + money(holding.cost / holding.shares)
+    : '이 가상 계좌에 보유 주식이 없어요.';
+  $('depth').hidden = !stock.book;
+}
+
+function showDetail(value) {
+  detailOpen = value;
+  $('workspace').classList.toggle('symbol-detail', value);
+  $('detail-heading').hidden = !value;
+  $('detail-quotes').hidden = !value;
+  $('watch').hidden = value;
+  $('metrics').hidden = value;
+  $('detail-open').hidden = value;
+  if (value) {
+    $('workspace').append($('ticket'), $('portfolio'));
+    $('detail-depth').append($('depth'));
+    setRailCollapsed(true);
+    renderOrder();
+    renderDetail();
+  } else {
+    ticketAnchor.after($('ticket'));
+    portfolioAnchor.after($('portfolio'));
+    depthAnchor.after($('depth'));
+    setRailCollapsed(false);
+    renderOrder();
+  }
+  chart();
+}
+
+async function selectAndOpen(type, symbol) {
+  const error = await action(type, symbol);
+  if (error) return notify(error);
+  showDetail(true);
+}
+$('toggle-rail').onclick = () => setRailCollapsed(!railCollapsed);
+$('detail-back').onclick = () => showDetail(false);
+$('detail-open').onclick = () => showDetail(true);
+
+function renderCurrency() {
+  const isWon = currency === 'KRW';
+  $('currency-usd').setAttribute('aria-pressed', String(!isWon));
+  $('currency-krw').setAttribute('aria-pressed', String(isWon));
+  $('fx-label').hidden = !isWon;
+  $('display-basis').textContent = isWon ? '참고 환율로 원화 환산' : 'USD 기준';
+  if (state) render(state);
+}
+function selectCurrency(value) {
+  currency = value;
+  localStorage.setItem('display-currency', currency);
+  renderCurrency();
+  if (currency === 'KRW' && !validRate(exchangeRate)) $('fx-rate').focus();
+}
+$('currency-usd').onclick = () => selectCurrency('USD');
+$('currency-krw').onclick = () => selectCurrency('KRW');
+$('fx-rate').value = validRate(exchangeRate) ? exchangeRate : '';
+$('fx-rate').onchange = (event) => {
+  exchangeRate = event.target.valueAsNumber;
+  if (validRate(exchangeRate)) localStorage.setItem('display-exchange-rate', String(exchangeRate));
+  else localStorage.removeItem('display-exchange-rate');
+  renderCurrency();
+};
+renderCurrency();

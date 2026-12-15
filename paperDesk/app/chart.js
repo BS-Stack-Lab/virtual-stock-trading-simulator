@@ -24,7 +24,7 @@ function aggregate(bars, interval) {
   }
   return groups;
 }
-window.drawChart = function (stock, interval, isLine, cursor) {
+window.drawChart = function (stock, interval, isLine, cursor, num) {
   const canvas = document.querySelector('canvas');
   const c = canvas.getContext('2d');
   const w = canvas.clientWidth,
@@ -57,7 +57,6 @@ window.drawChart = function (stock, interval, isLine, cursor) {
   const x = (i) => (i + 0.5) * dx;
   const y = (p) => top + ((max - p) / range) * (bottom - top);
   const color = (b) => (b.close >= b.open ? '#f04452' : '#3182f6');
-  const num = (n) => (n / 10000).toFixed(2);
   function line(x1, y1, x2, y2, color, width = 1) {
     c.beginPath();
     c.strokeStyle = color;

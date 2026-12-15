@@ -27,6 +27,26 @@
         <button id="workspace-tab" aria-pressed="true">투자 화면</button>
         <button id="my-page" aria-pressed="false">마이페이지</button>
       </nav>
+      <div id="currency-display">
+        <button type="button" id="currency-usd" aria-label="달러로 표시" aria-pressed="true">
+          $
+        </button>
+        <button type="button" id="currency-krw" aria-label="원으로 표시" aria-pressed="false">
+          원
+        </button>
+        <label id="fx-label" hidden
+          >₩ / $
+          <input
+            id="fx-rate"
+            aria-label="참고 환율, 1달러당 원"
+            type="number"
+            min="0.01"
+            max="100000"
+            step="0.01"
+            placeholder="환율"
+            title="원화 표시용 참고 환율"
+        /></label>
+      </div>
       <button id="settings">
         <svg viewBox="0 0 24 24">
           <path
@@ -36,6 +56,23 @@
       </button>
     </header>
     <main id="workspace">
+      <div id="detail-heading" hidden>
+        <button id="detail-back" type="button">← 종목 둘러보기</button>
+        <div>
+          <h1 id="detail-name"></h1>
+          <small id="detail-symbol"></small>
+        </div>
+        <strong id="detail-price"></strong>
+      </div>
+      <section id="detail-quotes" hidden>
+        <h2>시세와 호가</h2>
+        <p id="quote-source" role="status"></p>
+        <div id="detail-depth"></div>
+        <h3>최근 분봉</h3>
+        <dl id="detail-statistics"></dl>
+        <h3>내 보유 수량</h3>
+        <p id="detail-holdings"></p>
+      </section>
       <section id="metrics">
         <div>
           <small
@@ -81,7 +118,8 @@
           <div>
             <div class="row">
               <h1 id="name"></h1>
-              <button id="remove" title="관심 종목에서 삭제">★</button>
+              <button id="detail-open" type="button">종목 상세</button
+              ><button id="remove" title="관심 종목에서 삭제">★</button>
             </div>
             <small id="exchange"></small>
           </div>
@@ -110,7 +148,7 @@
         <div id="right-content">
           <h2 id="right-title">내 투자</h2>
           <div id="right-summary">
-            <small>가상 계좌 · USD</small><strong id="right-cash"></strong
+            <small>가상 계좌</small><strong id="right-cash"></strong
             ><button id="right-trade">가상 주문 열기</button>
           </div>
           <small id="right-feed-note" hidden></small>
@@ -125,6 +163,15 @@
           >
         </div>
         <nav id="right-tabs" aria-label="투자 패널">
+          <button
+            id="toggle-rail"
+            type="button"
+            aria-controls="right-content"
+            aria-expanded="true"
+            aria-label="우측 패널 접기"
+          >
+            <span aria-hidden="true">»</span>
+          </button>
           <button type="button" data-panel="invest" aria-pressed="true">
             <span aria-hidden="true">▥</span>내 투자
           </button>
@@ -152,7 +199,7 @@
             <button class="active">매수</button><button>매도</button>
           </div>
           <div id="depth">
-            <div><span>최우선 호가</span><span>가격 (USD)</span><span>잔량</span></div>
+            <div><span>최우선 호가</span><span>가격</span><span>잔량</span></div>
             <button id="ask" class="down" title="매도호가를 지정가로 입력"></button>
             <button id="bid" class="up" title="매수호가를 지정가로 입력"></button>
           </div>
@@ -207,7 +254,7 @@
               <button class="active">보유 주식 <span id="holdingCount"></span></button
               ><button>미체결 <span id="pendingCount"></span></button><button>주문 내역</button>
             </div>
-            <small>USD 기준</small>
+            <small id="display-basis">USD 기준</small>
           </div>
           <div id="records"></div>
         </section>
