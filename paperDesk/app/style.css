@@ -1000,19 +1000,21 @@ main {
 #catalog-columns,
 #results button {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) 0.65fr 0.65fr;
+  grid-template-columns: minmax(0, 1fr) 86px 54px 72px;
   gap: 8px;
   align-items: center;
 }
 #catalog-columns {
   padding: 9px 8px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   color: var(--dim);
   font-size: 12px;
   font-weight: 600;
   border-bottom: 1px solid var(--line);
 }
-#catalog-columns > :last-child,
-#results button > :last-child {
+#catalog-columns > :not(:first-child),
+#results button > :not(:first-child) {
   text-align: right;
 }
 #results button {
@@ -1075,7 +1077,7 @@ main {
   background: var(--blue50);
 }
 #workspace {
-  grid-template-columns: minmax(280px, 1.2fr) minmax(315px, 1fr) minmax(315px, 0.9fr);
+  grid-template-columns: minmax(330px, 1.65fr) minmax(300px, 1fr) minmax(315px, 0.9fr);
   grid-template-rows: 96px minmax(0, 1fr);
   grid-template-areas: 'metrics metrics side' 'watch market side';
   min-height: 560px;
@@ -1401,4 +1403,44 @@ main {
   width: 70px;
   padding: 4px;
   font: inherit;
+}
+
+#fx-status {
+  position: absolute;
+  z-index: 2;
+  right: 16px;
+  top: 58px;
+  padding: 8px 12px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#results button:hover,
+#currency-display button:hover,
+#right-tabs button:hover {
+  background: var(--blue50);
+}
+#results button:focus-visible,
+#currency-display button:focus-visible,
+#right-tabs button:focus-visible {
+  outline: 2px solid var(--blue700);
+  outline-offset: -2px;
+}
+#results button > :not(:first-child) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#results {
+  scrollbar-gutter: stable;
+}
+#market > #detail-open {
+  align-self: flex-start;
+  margin: 8px 0 0;
+}
+#results button .up {
+  color: var(--red700, #d5273e);
+}
+#results button .down {
+  color: var(--blue700);
 }

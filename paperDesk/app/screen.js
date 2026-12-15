@@ -11,8 +11,9 @@ function money(v, usdFormatter = fmt) {
   if (!Number.isFinite(v)) return '—';
   const sign = v < 0 ? '−' : '';
   const amount = Math.abs(v) / 10000;
-  if (currency === 'USD') return sign + '$' + usdFormatter.format(amount);
-  return validRate(exchangeRate) ? sign + wonFormat.format(amount * exchangeRate) + '원' : '—';
+  if (currency === 'KRW' && validRate(exchangeRate))
+    return sign + wonFormat.format(amount * exchangeRate) + '원';
+  return sign + '$' + usdFormatter.format(amount);
 }
 const signed = (v) => (v > 0 ? '+' + money(v) : money(v));
 const rate = (v) => (Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '');
@@ -326,7 +327,11 @@ function updateCatalogPrices() {
   for (const button of $('results').querySelectorAll('[data-ticker]')) {
     const item = listed.get(button.dataset.ticker);
     button.classList.toggle('active', item?.symbol === state.selected);
-    button.lastElementChild.textContent = item ? money(price(item)) : '—';
+    const [priceCell, changeCell, volumeCell] = [...button.children].slice(1);
+    priceCell.textContent = item?.bars.length ? money(price(item)) : '시세 대기';
+    changeCell.textContent = rate(item?.rate) || '—';
+    changeCell.className = tone(item?.rate);
+    volumeCell.textContent = item?.bars.at(-1)?.volume?.toLocaleString() ?? '—';
   }
 }
 async function search() {
@@ -354,13 +359,11 @@ async function search() {
     const name = document.createElement('span');
     const ticker = document.createElement('small');
     name.textContent = item.name;
-    ticker.textContent = item.symbol;
+    const exchange = { NAS: 'NASDAQ', NYS: 'NYSE', AMS: 'AMEX' }[item.exchange] ?? item.exchange;
+    ticker.textContent = item.symbol + ' · ' + exchange;
+    name.title = item.name;
     name.append(ticker);
-    const exchange = document.createElement('small');
-    exchange.textContent =
-      { NAS: 'NASDAQ', NYS: 'NYSE', AMS: 'AMEX' }[item.exchange] ?? item.exchange;
-    const priceCell = document.createElement('span');
-    button.append(name, exchange, priceCell);
+    button.append(name, ...Array.from({ length: 3 }, () => document.createElement('span')));
     button.onclick = async () => {
       await selectAndOpen('browse', item.symbol);
     };
@@ -822,7 +825,9 @@ function renderCurrency() {
   $('currency-usd').setAttribute('aria-pressed', String(!isWon));
   $('currency-krw').setAttribute('aria-pressed', String(isWon));
   $('fx-label').hidden = !isWon;
-  $('display-basis').textContent = isWon ? '참고 환율로 원화 환산' : 'USD 기준';
+  $('fx-status').hidden = !isWon || validRate(exchangeRate);
+  $('display-basis').textContent =
+    isWon && validRate(exchangeRate) ? '참고 환율로 원화 환산' : 'USD 기준';
   if (state) render(state);
 }
 function selectCurrency(value) {
@@ -834,7 +839,7 @@ function selectCurrency(value) {
 $('currency-usd').onclick = () => selectCurrency('USD');
 $('currency-krw').onclick = () => selectCurrency('KRW');
 $('fx-rate').value = validRate(exchangeRate) ? exchangeRate : '';
-$('fx-rate').onchange = (event) => {
+$('fx-rate').oninput = (event) => {
   exchangeRate = event.target.valueAsNumber;
   if (validRate(exchangeRate)) localStorage.setItem('display-exchange-rate', String(exchangeRate));
   else localStorage.removeItem('display-exchange-rate');
