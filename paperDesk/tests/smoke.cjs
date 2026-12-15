@@ -85,9 +85,10 @@ async function run() {
     assert.equal(await text('#detail-name'), '애플');
     assert.ok(await page.locator('#detail-quotes').isVisible());
     await click('#currency-krw');
-    assert.equal(await text('#detail-price'), '—');
+    assert.match(await text('#detail-price'), /^\$/);
+    assert.ok(await page.locator('#fx-status').isVisible());
     await fill('#fx-rate', '1350');
-    await page.locator('#fx-rate').press('Tab');
+    assert.ok(!(await page.locator('#fx-status').isVisible()));
     assert.match(await text('#detail-price'), /^[\d,]+원$/);
     assert.match(await text('#right-cash'), /원$/);
     await click('#currency-usd');
@@ -99,6 +100,10 @@ async function run() {
     await click('#toggle-rail');
     assert.equal(await page.locator('#toggle-rail').getAttribute('aria-expanded'), 'true');
     await click('#detail-back');
+    const catalogRow = page.locator('[data-ticker="AAPL"]');
+    await catalogRow.hover();
+    assert.ok(await catalogRow.evaluate((row) => row.matches(':hover')));
+    assert.equal(await catalogRow.locator(':scope > span').count(), 4);
     assert.ok(await page.locator('#search').isVisible());
     assert.equal(await text('#name'), '애플');
     await fill('#search', 'BRK.B');
