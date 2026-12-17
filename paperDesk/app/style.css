@@ -1002,7 +1002,9 @@ main {
 #catalog-columns,
 #results button {
   display: grid;
-  grid-template-columns: minmax(115px, 1fr) 82px 54px 86px 92px 60px 100px 72px 48px;
+  grid-template-columns:
+    minmax(115px, 1fr) 82px 54px minmax(86px, 0.4fr) minmax(92px, 0.4fr)
+    68px 72px 48px;
   gap: 8px;
   align-items: center;
 }

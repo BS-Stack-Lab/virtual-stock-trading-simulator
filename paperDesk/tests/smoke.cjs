@@ -105,7 +105,7 @@ async function run() {
     const catalogRow = page.locator('[data-ticker="AAPL"]');
     await catalogRow.hover();
     assert.ok(await catalogRow.evaluate((row) => row.matches(':hover')));
-    assert.equal(await catalogRow.locator(':scope > span').count(), 9);
+    assert.equal(await catalogRow.locator(':scope > span').count(), 8);
     assert.ok(await page.locator('#search').isVisible());
     assert.equal(await text('#name'), '애플');
     await fill('#search', 'BRK.B');
@@ -140,7 +140,14 @@ async function run() {
             result: { sectors: [{ sectorId: '10', name: '금융', depth: 0 }] },
           });
         if (target.pathname === '/api/v1/sectors/10/stocks')
-          return Response.json({ result: { stocks: [{ symbol: 'AAAP' }] } });
+          return Response.json({
+            result: {
+              stocks: [
+                { symbol: 'AAAP' },
+                { symbol: 'ZZQ0', currency: 'KRW', tradingAmount: '123456', volume: '123' },
+              ],
+            },
+          });
         if (target.pathname === '/api/v1/market-indicators/prices')
           return Response.json({
             result: [
@@ -234,8 +241,10 @@ async function run() {
         '136,350,000원',
     );
     await page.waitForFunction(
-      () => document.querySelector('#results [data-ticker]').children[7].textContent === '금융',
+      () => document.querySelector('#results [data-ticker]').children[6].textContent === '금융',
     );
+    assert.equal(await page.locator('[data-ticker="ZZQ0"] > span').nth(3).innerText(), '123,456원');
+    assert.equal(await page.locator('[data-ticker="ZZQ0"] > span').nth(5).innerText(), '123');
     await page.screenshot({ path: path.join(profile, 'overview-krw.png'), scale: 'css' });
     assert.match(
       await page.locator('#results [data-ticker]').first().innerText(),
