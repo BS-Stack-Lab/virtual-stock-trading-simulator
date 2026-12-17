@@ -115,9 +115,7 @@ async function run() {
     await click('#kind button:first-child');
     await click('#submit');
     await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
-    await click('#settings');
-    assert.ok(await page.locator('#login').isVisible());
-    await click('#login .close');
+    assert.equal(await page.locator('#settings, #login').count(), 0);
     await page.reload();
     await page.locator('[data-panel="order"]').click();
     await page.waitForSelector('#results [data-ticker]');

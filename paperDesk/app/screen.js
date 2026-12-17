@@ -251,7 +251,6 @@ function render(next) {
     suggest(isLimit ? (isBuy ? stock.book?.ask : stock.book?.bid) : null);
     cursor = null;
   }
-  const live = state.mode === 'kis';
   const toss = state.mode === 'toss';
   $('toss-live').hidden = toss && state.toss.live;
   $('paper-account-controls').hidden = !toss;
@@ -276,11 +275,8 @@ function render(next) {
   $('mode').textContent = toss
     ? '토스 규격 · ' +
       (state.toss.status.includes('_') ? paperError(state.toss.status) : state.toss.status)
-    : live
-      ? 'KIS · ' +
-        (state.feedStatus === '구독 중' ? (stock.book ? '실시간' : '호가 대기') : state.feedStatus)
-      : '데모 시세';
-  $('mode').classList.toggle('live', live && !!stock.book);
+    : '데모 시세';
+  $('mode').classList.toggle('live', toss && state.toss.live);
   const now = clockOverride();
   $('clock').textContent = '뉴욕 ' + time.format(now) + ' ET';
   $('korea-clock').textContent = '한국 ' + koreaTime.format(now) + ' KST';
@@ -289,8 +285,7 @@ function render(next) {
     ? '관심 종목에서 삭제'
     : '관심 종목에 추가';
   updateCatalogPrices();
-  $('connection').textContent = live ? '시세 설정' : 'KIS 연결';
-  $('demo').hidden = !live && !toss;
+  $('demo').hidden = !toss;
   $('name').textContent = stock.name;
   $('exchange').textContent =
     stock.symbol +
@@ -655,37 +650,13 @@ $('order').onsubmit = async (e) => {
   notify(o.symbol + ' · ' + recordStatus(o) + ' (' + (o.qty - o.remaining) + '/' + o.qty + '주)');
   $('tabs').children[pending(o) ? 1 : 2].click();
 };
-$('settings').onclick = () => {
-  $('error').textContent = '';
-  $('login').showModal();
-};
 $('info').onclick = () => $('help').showModal();
 document
   .querySelectorAll('.close')
   .forEach((btn) => (btn.onclick = () => btn.closest('dialog').close()));
-$('login').onclose = () => $('keys').reset();
-$('keys').onsubmit = async (e) => {
-  e.preventDefault();
-  $('connect').disabled = true;
-  $('connect').textContent = '인증 중…';
-  const result = action('connect', {
-    key: $('key').value.trim(),
-    secret: $('secret').value.trim(),
-  });
-  $('keys').reset();
-  const error = await result;
-  $('connect').disabled = false;
-  $('connect').textContent = '시세 연결하기';
-  if (error) {
-    $('error').textContent = error;
-    return;
-  }
-  $('login').close();
-  notify('KIS 인증 완료 · 분봉과 호가를 기다립니다.');
-};
 $('demo').onclick = async () => {
   await action('demo');
-  $('login').close();
+  $('my-page-dialog').close();
 };
 subscribe(render);
 action('ready');
@@ -698,7 +669,7 @@ function renderAccounts() {
     {
       id: state.mode,
       cash: state.account.cash,
-      name: state.mode === 'kis' ? 'KIS 가상 계좌' : '데모 가상 계좌',
+      name: '데모 가상 계좌',
     },
   ];
   $('account-mode').textContent = state.toss

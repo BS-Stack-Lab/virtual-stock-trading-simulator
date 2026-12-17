@@ -1,5 +1,4 @@
 const { unzipSync } = require('fflate');
-const fs = require('node:fs');
 const markets = ['NAS', 'NYS', 'AMS'];
 function parse(bytes, exchange) {
   const archive = unzipSync(bytes, {
@@ -43,24 +42,4 @@ function search(map, value) {
     )
     .sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
 }
-async function refresh(file) {
-  const rows = (
-    await Promise.all(
-      markets.map(async (exchange) => {
-        const response = await fetch(
-          'https://new.real.download.dws.co.kr/common/master/' +
-            exchange.toLowerCase() +
-            'mst.cod.zip',
-          { signal: AbortSignal.timeout(15000), redirect: 'error' },
-        );
-        if (!response.ok) throw Error('download');
-        return parse(new Uint8Array(await response.arrayBuffer()), exchange);
-      }),
-    )
-  ).flat();
-  const map = directory(rows);
-  fs.writeFileSync(file + '.tmp', JSON.stringify(rows));
-  fs.renameSync(file + '.tmp', file);
-  return map;
-}
-module.exports = { parse, directory, search, refresh, markets };
+module.exports = { parse, directory, search, markets };

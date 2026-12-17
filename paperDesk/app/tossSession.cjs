@@ -1,3 +1,4 @@
+const { setTimeout: delay } = require('node:timers/promises');
 const market = require('./tossMarket.cjs');
 const orders = require('./tossOrders.cjs');
 const { usSession } = require('./usSession.cjs');
@@ -27,6 +28,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
   let directory = new Map();
   let directoryRequest;
   let directoryExpires = 0;
+  const marketDirectories = new Map();
   async function loadDirectory() {
     if (!live || !client) throw Error('DATA_UNAVAILABLE');
     if (Date.now() < directoryExpires) return directory;
@@ -41,8 +43,22 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       ];
       const entries = new Map();
       for (const [market, exchange] of markets) {
-        const rows = await source.listedStocks(market);
-        if (source !== client || !Array.isArray(rows)) throw Error('DATA_UNAVAILABLE');
+        let rows = marketDirectories.get(market);
+        if (!rows) {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              rows = await source.listedStocks(market);
+              break;
+            } catch (error) {
+              if (source !== client) throw error;
+              if (error.message !== 'RATE_LIMITED' || attempt === 2) break;
+              await delay(1250 * (attempt + 1));
+            }
+          }
+          if (source !== client) throw Error('DATA_UNAVAILABLE');
+          if (!Array.isArray(rows)) continue;
+          marketDirectories.set(market, rows);
+        }
         for (const row of rows) {
           if (
             typeof row.symbol !== 'string' ||
@@ -55,8 +71,11 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             entries.set(symbol, { symbol, exchange, name: row.name || symbol, english: '' });
         }
       }
+      if (!entries.size) throw Error('DATA_UNAVAILABLE');
       directory = entries;
-      directoryExpires = Date.now() + 86400000;
+      directoryExpires =
+        Date.now() + (marketDirectories.size === markets.length ? 86400000 : 60000);
+      if (marketDirectories.size === markets.length) marketDirectories.clear();
       return directory;
     })();
     directoryRequest = request;
@@ -302,6 +321,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       directory = new Map();
       directoryRequest = undefined;
       directoryExpires = 0;
+      marketDirectories.clear();
       listRequest = undefined;
       quotes = {};
       rankings = {};
