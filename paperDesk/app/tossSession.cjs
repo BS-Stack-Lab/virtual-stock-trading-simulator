@@ -208,7 +208,8 @@ function createSession({ getAccount, commit, selected, active, publish }) {
                 {
                   change: row.price?.changeRate == null ? null : Number(row.price.changeRate) * 100,
                   volume: row.tradingVolume == null ? null : Number(row.tradingVolume),
-                  amount: row.tradingAmount == null ? null : Number(row.tradingAmount) * 10000,
+                  // US market-wide turnover is returned in KRW, even for USD quotes.
+                  amountKrw: row.tradingAmount == null ? null : Number(row.tradingAmount),
                 },
               ]),
           );

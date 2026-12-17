@@ -163,7 +163,8 @@ async function run() {
                   symbol: 'AAAP',
                   currency: 'USD',
                   price: { changeRate: '0.0125' },
-                  tradingAmount: '25000',
+                  tradingAmount: '33750000',
+                  tradingVolume: '246',
                 },
               ],
             },
@@ -177,12 +178,14 @@ async function run() {
               validUntil: new Date(at + 60000).toISOString(),
             },
           });
-        if (target.pathname === '/api/v1/stocks/all')
+        if (target.pathname === '/api/v1/stocks/all') {
+          await new Promise((resolve) => setTimeout(resolve, 400));
           return Response.json({
             result:
               target.searchParams.get('market') === 'NASDAQ'
                 ? [
                     { symbol: 'AAAP', name: '토스 테스트 펀드' },
+                    { symbol: 'AAPL', name: '애플' },
                     ...Array.from({ length: 400 }, (_, i) => ({
                       symbol: 'ZZQ' + i,
                       name: '토스 전용 종목 ' + i,
@@ -190,6 +193,7 @@ async function run() {
                   ]
                 : [],
           });
+        }
         if (target.pathname === '/api/v1/stocks')
           return Response.json({
             result: target.searchParams
@@ -225,11 +229,14 @@ async function run() {
     await page.waitForFunction(() =>
       document.getElementById('mode').textContent.includes('실제 1분봉'),
     );
+    await page.waitForSelector('#catalog-status:not([hidden])');
+    assert.match(await text('#catalog-message'), /불러오는 중/);
+    assert.equal(await text('#count'), '');
     await click('#currency-krw');
     await page.waitForFunction(() => document.getElementById('cash').textContent.endsWith('원'));
     await page.waitForFunction(
       () =>
-        document.querySelector('#results [data-ticker] > span:nth-child(2)').textContent ===
+        document.querySelector('#results [data-ticker] > span:nth-child(2)')?.textContent ===
         '136,350원',
     );
     assert.equal(await page.locator('#fx-rate').count(), 0);
@@ -245,6 +252,13 @@ async function run() {
     );
     assert.equal(await page.locator('[data-ticker="ZZQ0"] > span').nth(3).innerText(), '123,456원');
     assert.equal(await page.locator('[data-ticker="ZZQ0"] > span').nth(5).innerText(), '123');
+    const rankedCells = page.locator('[data-ticker="AAAP"] > span');
+    assert.equal(await rankedCells.nth(2).innerText(), '+1.25%');
+    assert.equal(await rankedCells.nth(3).innerText(), '33,750,000원');
+    assert.equal(await rankedCells.nth(5).innerText(), '246');
+    await click('#currency-usd');
+    assert.equal(await rankedCells.nth(3).innerText(), '$25,000.00');
+    await click('#currency-krw');
     await page.screenshot({ path: path.join(profile, 'overview-krw.png'), scale: 'css' });
     assert.match(
       await page.locator('#results [data-ticker]').first().innerText(),
@@ -258,8 +272,15 @@ async function run() {
     await fill('#search', '토스 전용 종목 399');
     await page.waitForSelector('[data-ticker="ZZQ399"]');
     assert.equal(await page.locator('#results [data-ticker]').count(), 1);
+    await fill('#search', 'AAPL');
+    await page.waitForSelector('#results [data-ticker="AAPL"]');
+    assert.equal(await page.locator('#results [data-ticker]').count(), 1);
     await fill('#search', '');
-    await page.waitForSelector('[data-ticker="AAAP"]');
+    await page.waitForFunction(() => document.querySelector('#results').childElementCount === 200);
+    await page.locator('#results').evaluate((list) => {
+      list.scrollTop = list.scrollHeight * 0.51;
+    });
+    await page.waitForFunction(() => document.querySelector('#results').childElementCount === 400);
     await click('[data-panel="order"]');
     await click('#currency-usd');
     await click('#accounts-tab');

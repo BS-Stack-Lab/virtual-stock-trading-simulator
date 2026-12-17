@@ -1422,6 +1422,10 @@ main {
   white-space: nowrap;
 }
 
+#catalog-status {
+  height: auto;
+  padding: 8px;
+}
 #results {
   scrollbar-gutter: stable;
 }
