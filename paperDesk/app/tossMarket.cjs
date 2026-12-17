@@ -45,11 +45,8 @@ function createClient(
   const retryAt = new Map();
   const pending = new Map();
   async function request(path, options) {
-    const group = path.startsWith('/api/v1/sectors')
-      ? 'sector'
-      : path.startsWith('/api/v1/exchange-rate?')
-        ? 'fx'
-        : 'market';
+    const endpoint = path.split('?')[0];
+    const group = endpoint.startsWith('/api/v1/sectors') ? 'sectors' : endpoint;
     if (now() < (retryAt.get(group) ?? 0)) throw Error('RATE_LIMITED');
     const response = await transport(path, options);
     if (response.status === 429 || response.headers?.get('X-RateLimit-Remaining') === '0') {

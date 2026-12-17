@@ -1,7 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, safeStorage } = require('electron');
 const { join } = require('node:path');
 const fs = require('node:fs');
-const { setTimeout: delay } = require('node:timers/promises');
 const {
   STOCKS,
   emptyAccount,
@@ -14,7 +13,6 @@ const {
   closeOrders,
 } = require('./exchange.cjs');
 const { demoHistory, demoTick } = require('./demo.cjs');
-const kis = require('./kis.cjs');
 const updates = require('./appUpdate.cjs');
 let applyingUpdate = false;
 let installingUpdate = false;
@@ -36,7 +34,7 @@ async function updateAction(type) {
     const release = await updates.check(app.getVersion(), process.platform, process.arch);
     if (!release) return { error: '설치할 새 버전이 없어요.' };
     await updates.install(release, process.platform, process.execPath, () => {
-      if (hasPendingOrders() || connecting || connectingToss) throw Error('UPDATE_PENDING');
+      if (hasPendingOrders() || connectingToss) throw Error('UPDATE_PENDING');
       applyingUpdate = true;
       return () => {
         applyingUpdate = false;
@@ -98,42 +96,13 @@ let win,
   accounts,
   account,
   stocks,
-  feed,
-  feedStatus,
-  connecting = false,
   failed = false;
 const catalog = require('./catalog.cjs');
 const defaults = STOCKS.slice();
-let index,
-  watch,
-  historyQueue = [],
-  loading = false;
+let index, watch;
 function synchronize() {
   accounts.watchlist = STOCKS.filter((s) => watch.has(s.symbol));
   save();
-  if (!feed) return;
-  const priority = [
-    selected,
-    ...account.orders.filter(isOpen).map((o) => o.symbol),
-    ...Object.keys(account.positions),
-    ...watch,
-  ];
-  const active = [...new Set(priority)]
-    .slice(0, kis.MAX_SUBSCRIPTIONS)
-    .map((k) => stocks[k])
-    .filter(Boolean);
-  feed.watch(active);
-  for (const item of Object.values(stocks)) {
-    item.active = active.includes(item);
-    if (!item.active) {
-      item.book = null;
-      item.rate = null;
-      item.loaded = false;
-      item.bars = [];
-    }
-  }
-  historyQueue = active.filter((item) => !item.loaded);
-  if (!loading) loadHistory();
 }
 function select(symbol) {
   selected = symbol;
@@ -159,7 +128,7 @@ function save() {
 }
 function marketTick(tick) {
   const s = stocks[tick.symbol];
-  if (!s || (feed && !s.active)) return;
+  if (!s) return;
   if (tick.price) {
     const time = Math.floor(tick.at / 60000) * 60000;
     const last = s.bars.at(-1);
@@ -179,7 +148,7 @@ function marketTick(tick) {
       last.close = tick.price;
       last.volume += tick.volume;
     }
-    s.rate = feed ? tick.rate : (tick.price / s.base - 1) * 100;
+    s.rate = (tick.price / s.base - 1) * 100;
   }
   if ('bid' in tick) {
     const now = Date.now();
@@ -187,27 +156,7 @@ function marketTick(tick) {
     if (!failed && match(account, tick.symbol, s.book, now)) save();
   }
 }
-async function loadHistory() {
-  loading = true;
-  while (feed && historyQueue.length) {
-    const source = feed;
-    const s = historyQueue.shift();
-    s.loaded = true;
-    let bars = [];
-    try {
-      bars = await source.history(s);
-    } catch {
-      /* keep streaming */
-    }
-    if (source !== feed || !s.active || stocks[s.symbol] !== s) continue;
-    const from = s.bars[0]?.time ?? Infinity;
-    s.bars = [...bars.filter((b) => b.time < from), ...s.bars];
-    s.history = bars.length ? '' : '분봉 조회 실패';
-    await delay(600);
-  }
-  loading = false;
-}
-function changeMode(source, useToss = false, provider = 'fixture', persist = true) {
+function changeMode(useToss = false, provider = 'fixture', persist = true) {
   const list = useToss ? paperAccounts.list(accounts).filter((a) => a.source === provider) : [];
   let nextAccount = list.find((a) => a.id === accounts.tossSelected[provider]) ?? list[0];
   if (useToss && !nextAccount) {
@@ -224,27 +173,23 @@ function changeMode(source, useToss = false, provider = 'fixture', persist = tru
     tossSource = provider;
     tossId = nextAccount.id;
   }
-  feed?.stop();
-  feed = source;
-  account = isToss ? paperAccounts.find(accounts, tossId) : feed ? accounts.kis : accounts.demo;
-  feedStatus = feed ? '연결 중' : '데모 시세';
+  account = isToss ? paperAccounts.find(accounts, tossId) : accounts.demo;
   const now = Date.now();
   stocks = Object.fromEntries(
     STOCKS.map((s, i) => [
       s.symbol,
       {
         ...s,
-        bars: feed || isToss ? [] : demoHistory(i, now),
-        history: feed ? '분봉 조회 중' : '',
+        bars: isToss ? [] : demoHistory(i, now),
+        history: '',
       },
     ]),
   );
   if (persist) save();
-  if (feed) synchronize();
-  else if (!isToss) demo();
+  if (!isToss) demo();
 }
 function demo() {
-  if (feed || isToss) return;
+  if (isToss) return;
   for (const s of Object.values(stocks))
     marketTick({ symbol: s.symbol, ...demoTick(s.bars.at(-1).close, Date.now()) });
 }
@@ -252,7 +197,7 @@ function snapshot() {
   const now = Date.now();
   return {
     tossConnection: { remembered: credentialStore.exists(), status: restoreStatus },
-    mode: isToss ? 'toss' : feed ? 'kis' : 'demo',
+    mode: isToss ? 'toss' : 'demo',
     toss: isToss
       ? {
           ...toss.snapshot(),
@@ -262,7 +207,6 @@ function snapshot() {
             .map(({ id, name, cash }) => ({ id, name, cash })),
         }
       : null,
-    feedStatus,
     watch: [...watch],
     selected,
     account,
@@ -292,7 +236,7 @@ async function action(type, payload) {
     loginAttempt?.abort();
     loginAttempt = undefined;
     connectingToss = false;
-    if (isToss) changeMode(null, false, 'fixture', false);
+    if (isToss) changeMode(false, 'fixture', false);
     restoreStatus = '저장된 토스 연결을 삭제했어요.';
     return null;
   }
@@ -318,10 +262,10 @@ async function action(type, payload) {
       STOCKS.push(item);
       stocks[payload] = {
         ...item,
-        bars: feed || isToss ? [] : demoHistory(STOCKS.length - 1, Date.now()),
+        bars: isToss ? [] : demoHistory(STOCKS.length - 1, Date.now()),
         history: '',
       };
-      if (!feed && !isToss)
+      if (!isToss)
         marketTick({ symbol: payload, ...demoTick(stocks[payload].bars.at(-1).close, Date.now()) });
     }
     if (type === 'add') watch.add(payload);
@@ -340,44 +284,12 @@ async function action(type, payload) {
     watch.delete(payload);
     delete stocks[payload];
     select(selected === payload ? [...watch][0] : selected);
-  } else if (type === 'connect') {
-    if (connecting || connectingToss) return '이미 연결 중입니다.';
-    connecting = true;
-    try {
-      const source = await kis.connect(payload, {
-        tick(t) {
-          if (feed === source) marketTick(t);
-        },
-        status(value) {
-          if (feed !== source) return;
-          feedStatus = value;
-          if (value !== '구독 중') for (const s of Object.values(stocks)) s.book = null;
-        },
-      });
-      changeMode(source);
-    } catch {
-      return '인증에 실패했습니다. 실전용 키와 인터넷 연결을 확인하고 1분 후 재시도하세요.';
-    } finally {
-      connecting = false;
-    }
-  } else if (type === 'demo' && !connecting && !connectingToss) changeMode(null);
+  } else if (type === 'demo' && !connectingToss) changeMode(false);
   else if (type === 'select' && STOCKS.some((s) => s.symbol === payload)) select(payload);
   else if (type === 'order' || type === 'cancel') {
-    if (failed || isToss || payload.mode !== (feed ? 'kis' : 'demo'))
-      return '계좌 상태를 다시 확인하세요.';
+    if (failed || isToss || payload.mode !== 'demo') return '계좌 상태를 다시 확인하세요.';
     if (type === 'order') {
       if (payload.symbol !== selected) return '선택한 종목을 확인하세요.';
-      if (
-        feed &&
-        payload.limit &&
-        new Set(
-          account.orders
-            .filter(isOpen)
-            .map((o) => o.symbol)
-            .concat(selected),
-        ).size >= kis.MAX_SUBSCRIPTIONS
-      )
-        return '시세 전환용 1건을 남기기 위해 미체결 지정가는 최대 40종목까지 가능해요.';
       const result = submit(account, stocks[selected].book, payload, Date.now());
       if (typeof result === 'string') return result;
     } else {
@@ -395,7 +307,7 @@ let loginAttempt;
 let restoreStatus = '';
 async function connectToss(input, restore = false) {
   const reject = (code) => ({ success: false, data: null, error: { code } });
-  if (input?.provider !== 'toss-live' || connecting || connectingToss || !valid(input))
+  if (input?.provider !== 'toss-live' || connectingToss || !valid(input))
     return reject('AUTH_FAILED');
   const controller = new AbortController();
   loginAttempt = controller;
@@ -408,7 +320,7 @@ async function connectToss(input, restore = false) {
     });
     await client.authenticate();
     if (!current()) return reject('AUTH_FAILED');
-    changeMode(null, true, 'live', !restore);
+    changeMode(true, 'live', !restore);
     await toss.start({ client, controller });
     if (!current()) return reject('AUTH_FAILED');
     let warning = null;
@@ -443,7 +355,7 @@ async function restoreToss() {
   send();
   try {
     const secret = await credentialStore.read();
-    if (!secret || epoch !== restoreEpoch || connectingToss || connecting || isToss || feed) return;
+    if (!secret || epoch !== restoreEpoch || connectingToss || isToss) return;
     const result = await connectToss({ ...secret, provider: 'toss-live' }, true);
     if (epoch === restoreEpoch && !result.success)
       restoreStatus = '자동 연결 실패 · 키, 허용 IP 또는 네트워크를 확인하세요.';
@@ -483,15 +395,6 @@ function boot() {
   } catch {
     index = catalog.directory(require('./catalog.json'));
   }
-  if (app.isPackaged)
-    catalog
-      .refresh(cache)
-      .then((next) => {
-        index = next;
-      })
-      .catch(() => {
-        /* offline catalog */
-      });
   if (accounts.watchlist?.length) STOCKS.splice(0, STOCKS.length, ...accounts.watchlist);
   for (const a of [accounts.kis, accounts.demo, ...paperAccounts.list(accounts)])
     for (const symbol of Object.keys(a.positions)) {
@@ -508,7 +411,7 @@ function boot() {
   selected = STOCKS[0].symbol;
   if (fs.existsSync(file) && !fs.existsSync(file + '.pre-1.1'))
     fs.copyFileSync(file, file + '.pre-1.1', fs.constants.COPYFILE_EXCL);
-  changeMode(null, false, 'fixture', !fs.existsSync(file));
+  changeMode(false, 'fixture', !fs.existsSync(file));
 
   Menu.setApplicationMenu(
     process.platform === 'darwin'
@@ -613,7 +516,6 @@ function boot() {
     }
   }, 15000);
   app.on('before-quit', () => {
-    feed?.stop();
     if (applyingUpdate) return;
     const pending = account.orders.some(isOpen);
     if (isToss) {

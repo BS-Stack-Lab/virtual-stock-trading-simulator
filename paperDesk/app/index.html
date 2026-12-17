@@ -43,13 +43,6 @@
         </button>
       </div>
       <small id="fx-status" role="status" hidden>토스 환율 대기 · USD 표시</small>
-      <button id="settings">
-        <svg viewBox="0 0 24 24">
-          <path
-            d="m8 8 8 8m-6-6 4-4 4 4-4 4M5 11l-1 1a5 5 0 0 0 7 7l1-1m0-12 1-1a5 5 0 0 1 7 7l-1 1"
-          /></svg
-        ><span id="connection">KIS 연결</span>
-      </button>
     </header>
     <main id="workspace">
       <div id="detail-heading" hidden>
@@ -245,6 +238,7 @@
         <p id="saved-connection" role="status"></p>
         <button id="my-connect" class="primary">토스 API 연결</button>
         <button id="toss-forget" type="button">저장된 연결 삭제</button>
+        <button id="demo" type="button" hidden>데모 시세로 돌아가기</button>
       </div>
       <div class="profile-card">
         <h3>앱 업데이트</h3>
@@ -311,37 +305,12 @@
         <button class="primary">계좌 만들기</button>
       </form>
     </dialog>
-    <dialog id="login">
-      <button class="close" aria-label="닫기">×</button>
-      <h2>한국투자증권 시세 연결</h2>
-      <p>
-        <b>가상 계좌로만 거래해요.</b> 실제 계좌 조회나 주문 전송은 하지 않아요. KIS 실전투자용 키는
-        시세 조회와 인증에만 사용해요. 앱을 종료하면 키가 사라집니다.
-      </p>
-      <form id="keys" autocomplete="off">
-        <label for="key">App Key</label
-        ><input required type="password" id="key" autocomplete="off" />
-        <label for="secret">App Secret</label
-        ><input required type="password" id="secret" autocomplete="off" />
-        <p>
-          인증과 분봉 조회는 HTTPS를 사용합니다. 실시간 시세는 KIS의 암호화되지 않은 WebSocket으로
-          접속키를 전송하므로 신뢰할 수 있는 네트워크에서만 연결하세요.
-        </p>
-        <p>
-          모드를 전환하면 미체결 주문은 취소됩니다. 두 가상 계좌의 잔고와 거래 내역은 각각
-          유지됩니다.
-        </p>
-        <div id="error" class="up"></div>
-        <button class="primary" id="connect">시세 연결하기</button>
-      </form>
-      <button id="demo">데모 시세로 돌아가기</button>
-    </dialog>
     <dialog id="help">
       <button class="close" aria-label="닫기">×</button>
       <h2>모의투자 연습 규칙</h2>
       <p>
-        데모는 무작위로 만든 시세입니다. KIS 연결 후에는 실제 미국 주식 시세로 연습합니다. 각 계좌의
-        시작 금액은 $10,000입니다.
+        데모는 무작위로 만든 시세입니다. 토스 연결 후에는 실제 미국 주식 시세로 연습합니다. 각
+        계좌의 시작 금액은 $10,000입니다.
       </p>
       <p>
         <b>시장가</b>는 매수 시 최저 매도가에, 매도 시 최고 매수가에 잔량만큼 체결하고 나머지는
