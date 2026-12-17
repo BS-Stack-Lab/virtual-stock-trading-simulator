@@ -460,6 +460,8 @@ function boot() {
     send();
     return error;
   });
+  let lookupSequence = 0;
+  let currentLookup;
   ipcMain.handle('lookup', async (event, input) => {
     if (
       event.senderFrame !== win.webContents.mainFrame ||
@@ -470,10 +472,21 @@ function boot() {
     )
       return { items: [], total: 0 };
     const liveCatalog = isToss && tossSource === 'live';
-    const directory = liveCatalog ? await toss.loadDirectory() : index;
-    const rows = input.query.trim()
-      ? catalog.search(directory, input.query)
-      : [...directory.values()];
+    const sequence = ++lookupSequence;
+    const query = input.query.trim();
+    let rows;
+    if (input.page > 0) {
+      if (currentLookup?.query !== query || currentLookup.liveCatalog !== liveCatalog)
+        return { items: [], total: 0 };
+      rows = currentLookup.rows;
+    } else {
+      currentLookup = undefined;
+      const directory = liveCatalog ? await toss.loadDirectory() : index;
+      rows = query ? catalog.search(directory, query) : [...directory.values()];
+      if (sequence !== lookupSequence || liveCatalog !== (isToss && tossSource === 'live'))
+        return { items: [], total: 0 };
+      currentLookup = { query, liveCatalog, rows };
+    }
     const offset = input.page * 200;
     const items = rows.slice(offset, offset + 200);
     toss.setCatalog(

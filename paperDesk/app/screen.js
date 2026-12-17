@@ -325,6 +325,11 @@ let requestId = 0,
   onlyWatch = false;
 let catalogTotal = 0;
 let catalogLoading = false;
+function showCatalogStatus(message, retry) {
+  $('catalog-message').textContent = message;
+  $('catalog-status').hidden = !message;
+  $('catalog-retry').hidden = !retry;
+}
 function renderIndicators() {
   const indicators = state.toss?.indicators;
   const cards = [
@@ -396,13 +401,12 @@ function updateCatalogPrices() {
     const change = summary?.change ?? item?.rate;
     changeCell.textContent = rate(change) || '—';
     changeCell.className = tone(change);
-    if (Number.isFinite(summary?.amount)) {
-      amountCell.textContent = money(summary.amount);
-    } else if (Number.isFinite(sector?.amountKrw)) {
+    const amountKrw = summary?.amountKrw ?? sector?.amountKrw;
+    if (Number.isFinite(amountKrw) && amountKrw >= 0) {
       amountCell.textContent =
         currency === 'USD' && validRate(exchangeRate)
-          ? money((sector.amountKrw / exchangeRate) * 10000)
-          : wonFormat.format(sector.amountKrw) + '원';
+          ? money((amountKrw / exchangeRate) * 10000)
+          : wonFormat.format(amountKrw) + '원';
     } else {
       amountCell.textContent = '—';
     }
@@ -434,6 +438,8 @@ async function search(append = false) {
   if (!append) {
     catalogPage = 0;
     catalogTotal = 0;
+    showCatalogStatus('', false);
+    if (!showWatch) $('count').textContent = '';
     results.replaceChildren();
     results.scrollTop = 0;
     results.hidden = showWatch;
@@ -443,20 +449,30 @@ async function search(append = false) {
   }
   if (showWatch) {
     catalogLoading = false;
+    results.setAttribute('aria-busy', 'false');
     renderList();
     return;
   }
   catalogLoading = true;
+  results.setAttribute('aria-busy', 'true');
+  showCatalogStatus(
+    append ? '다음 종목을 불러오는 중이에요.' : '종목 목록을 불러오는 중이에요.',
+    false,
+  );
   let response;
   try {
     response = await window.desk.lookup({ query, page: catalogPage });
   } catch {
-    if (id === requestId) notify('종목 목록을 불러오지 못했어요.');
+    if (id === requestId) showCatalogStatus('종목 목록을 불러오지 못했어요.', true);
     return;
   } finally {
-    if (id === requestId) catalogLoading = false;
+    if (id === requestId) {
+      catalogLoading = false;
+      results.setAttribute('aria-busy', 'false');
+    }
   }
   if (id !== requestId) return;
+  showCatalogStatus('', false);
   const { items, total } = response;
   catalogTotal = items.length ? total : results.childElementCount;
   catalogPage++;
@@ -483,6 +499,7 @@ async function search(append = false) {
 function resetCatalog() {
   void search();
 }
+$('catalog-retry').onclick = () => void search(catalogPage > 0);
 $('search').oninput = () => {
   if (detailOpen) showDetail(false);
   resetCatalog();

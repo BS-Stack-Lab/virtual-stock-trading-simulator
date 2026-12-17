@@ -78,7 +78,11 @@
           <span>종목 · 거래소</span><span>현재가</span><span>등락률</span> <span>일 거래대금</span
           ><span>시가총액</span><span>일 거래량</span><span>산업</span><span>AI 요약</span>
         </div>
-        <div id="results" hidden></div>
+        <div class="empty" id="catalog-status" role="status" hidden>
+          <span id="catalog-message"></span>
+          <button id="catalog-retry" type="button" hidden>다시 시도</button>
+        </div>
+        <div id="results" aria-busy="false" hidden></div>
         <div id="stocks"></div>
         <div class="empty" id="noResults" hidden>일치하는 종목이 없어요</div>
       </section>
