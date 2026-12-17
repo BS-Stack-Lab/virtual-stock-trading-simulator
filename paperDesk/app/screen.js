@@ -385,35 +385,43 @@ function updateCatalogPrices() {
   for (const button of $('results').querySelectorAll('[data-ticker]')) {
     const item = listed.get(button.dataset.ticker);
     button.classList.toggle('active', item?.symbol === state.selected);
-    const [
-      priceCell,
-      changeCell,
-      amountCell,
-      capCell,
-      volumeCell,
-      ratioCell,
-      industryCell,
-      aiCell,
-    ] = [...button.children].slice(1);
+    const [priceCell, changeCell, amountCell, capCell, volumeCell, industryCell, aiCell] = [
+      ...button.children,
+    ].slice(1);
     const latest = state.toss?.quotes?.[button.dataset.ticker] ?? (item && price(item));
     priceCell.textContent = Number.isFinite(latest) ? money(latest) : '시세 대기';
-    const summary = state.toss?.rankings?.[button.dataset.ticker.replace('/', '.')];
+    const brokerSymbol = button.dataset.ticker.replace('/', '.');
+    const summary = state.toss?.rankings?.[brokerSymbol];
+    const sector = state.toss?.sectorStats?.[brokerSymbol];
     const change = summary?.change ?? item?.rate;
     changeCell.textContent = rate(change) || '—';
     changeCell.className = tone(change);
-    amountCell.textContent = money(summary?.amount);
+    if (Number.isFinite(summary?.amount)) {
+      amountCell.textContent = money(summary.amount);
+    } else if (Number.isFinite(sector?.amountKrw)) {
+      amountCell.textContent =
+        currency === 'USD' && validRate(exchangeRate)
+          ? money((sector.amountKrw / exchangeRate) * 10000)
+          : wonFormat.format(sector.amountKrw) + '원';
+    } else {
+      amountCell.textContent = '—';
+    }
+    amountCell.title = amountCell.textContent;
+    changeCell.title = Number.isFinite(change) ? '' : '토스에서 등락률을 받은 종목에 표시합니다.';
     const shares = state.toss?.sharesOutstanding?.[button.dataset.ticker];
     capCell.textContent = money(
       Number.isFinite(shares) && Number.isFinite(latest) ? shares * latest : NaN,
     );
-    const volume = summary?.volume ?? item?.bars.at(-1)?.volume;
+    const volume = summary?.volume ?? sector?.volume;
     volumeCell.textContent = Number.isFinite(volume) ? volume.toLocaleString() : '—';
-    ratioCell.textContent = aiCell.textContent = '—';
-    ratioCell.title = aiCell.title = '토스증권 공개 API 미제공';
+    aiCell.textContent = '—';
+    aiCell.title = '토스증권 공개 API 미제공';
     industryCell.textContent =
       state.toss?.industries?.[button.dataset.ticker.replace('/', '.')] ?? '—';
     industryCell.title = industryCell.textContent;
-    volumeCell.title = summary?.volume != null ? '일 거래량' : '최근 분봉 거래량';
+    volumeCell.title = Number.isFinite(volume)
+      ? '일 거래량 ' + volumeCell.textContent
+      : '일 거래량 미수신';
   }
 }
 async function search(append = false) {
@@ -464,7 +472,7 @@ async function search(append = false) {
     ticker.textContent = item.symbol + ' · ' + exchange;
     name.title = item.name;
     name.append(ticker);
-    button.append(name, ...Array.from({ length: 8 }, () => document.createElement('span')));
+    button.append(name, ...Array.from({ length: 7 }, () => document.createElement('span')));
     button.onclick = async () => {
       await selectAndOpen('browse', item.symbol);
     };

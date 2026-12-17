@@ -513,6 +513,7 @@ function boot() {
     if (isToss && tossSource === 'live') {
       void toss.refresh();
       void toss.refreshList();
+      void toss.refreshIndustries();
     }
   }, 15000);
   app.on('before-quit', () => {

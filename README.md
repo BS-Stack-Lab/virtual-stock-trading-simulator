@@ -6,8 +6,8 @@
 
 ## 설치와 첫 주문
 
-- Apple Silicon Mac에서는 `dist/PaperDesk-1.6.3-arm64.dmg`를 열고 PaperDesk를 응용 프로그램 폴더로 옮기세요.
-- Windows x64에서는 `dist/PaperDesk-Setup-1.6.3-x64.exe`를 실행하세요.
+- Apple Silicon Mac에서는 `dist/PaperDesk-1.6.4-arm64.dmg`를 열고 PaperDesk를 응용 프로그램 폴더로 옮기세요.
+- Windows x64에서는 `dist/PaperDesk-Setup-1.6.4-x64.exe`를 실행하세요.
 - 개인용 빌드로 macOS는 로컬 임시 서명을 사용하고 Windows는 코드 서명 인증서를 사용하지 않습니다. 인터넷을 통해 옮긴 파일은 운영체제에서 실행을 제한할 수 있습니다. 보안 설정을 끄지 마세요.
 - 처음에는 **데모 시세**로 시작합니다. 데모 차트와 호가는 모두 생성한 예시입니다. 실제 과거 주가가 아닙니다.
 - 왼쪽 검색창에 티커, 한글명 또는 영문명을 입력하고 **+ 추가**를 누르세요. BRK.B와 BRK/B를 모두 검색할 수 있습니다. 종목명 옆 별을 누르면 목록에서 삭제됩니다. 어느 계좌에서든 보유 중이거나 미체결 주문이 있는 종목과 마지막 한 종목은 남겨둡니다.

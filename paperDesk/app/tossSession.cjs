@@ -93,6 +93,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
   let rankings = {};
   let indicators = {};
   let industries = {};
+  let sectorStats = {};
   let sectorLookup;
   let nextSectorLookup = 0;
   async function refreshIndustries() {
@@ -100,20 +101,30 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     const source = client;
     const load = (async () => {
       const { sectors } = await source.sectors();
-      const mapping = {};
+      let incomplete = false;
       for (const { sectorId, name, depth } of sectors) {
         if (source !== client) return;
         if (depth !== 0 || !/^[A-Za-z0-9_-]{1,40}$/.test(sectorId) || typeof name !== 'string')
           continue;
-        const { stocks } = await source.sectorStocks(sectorId);
-        for (const row of stocks) {
-          if (typeof row.symbol === 'string' && /^[A-Z0-9.-]+$/.test(row.symbol))
-            mapping[row.symbol] ??= name;
+        try {
+          const { stocks } = await source.sectorStocks(sectorId);
+          if (source !== client) return;
+          for (const row of stocks) {
+            if (typeof row.symbol !== 'string' || !/^[A-Z0-9.-]+$/.test(row.symbol)) continue;
+            industries[row.symbol] ??= name;
+            const stats = (sectorStats[row.symbol] ??= {});
+            const volume = row.volume == null ? NaN : Number(row.volume);
+            const amount = row.tradingAmount == null ? NaN : Number(row.tradingAmount);
+            if (Number.isFinite(volume) && volume >= 0) stats.volume = volume;
+            if (row.currency === 'KRW' && Number.isFinite(amount) && amount >= 0)
+              stats.amountKrw = amount;
+          }
+        } catch {
+          incomplete = true;
         }
       }
       if (source !== client) return;
-      industries = mapping;
-      nextSectorLookup = Date.now() + 86400000;
+      nextSectorLookup = Date.now() + (incomplete ? 900000 : 300000);
       publish();
     })();
     sectorLookup = load;
@@ -327,6 +338,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       rankings = {};
       indicators = {};
       industries = {};
+      sectorStats = {};
       sectorLookup = undefined;
       nextSectorLookup = 0;
       sharesOutstanding = {};
@@ -336,6 +348,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     },
     refresh,
     refreshList,
+    refreshIndustries,
     loadDirectory,
     directoryEntry: (symbol) => directory.get(symbol),
     setCatalog(symbols, reset) {
@@ -379,6 +392,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         rankings,
         indicators,
         industries,
+        sectorStats,
         sharesOutstanding,
         exchangeRate: fx?.until > now ? fx.rate : null,
       };
