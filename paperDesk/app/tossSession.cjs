@@ -24,6 +24,196 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     controller,
     generation = 0;
   let status = '대기';
+  let directory = new Map();
+  let directoryRequest;
+  let directoryExpires = 0;
+  async function loadDirectory() {
+    if (!live || !client) throw Error('DATA_UNAVAILABLE');
+    if (Date.now() < directoryExpires) return directory;
+    if (directoryRequest) return directoryRequest;
+    const source = client;
+    const request = (async () => {
+      const markets = [
+        ['NASDAQ', 'NAS'],
+        ['NYSE', 'NYS'],
+        ['AMEX', 'AMS'],
+        ['US_ETC', 'US_ETC'],
+      ];
+      const entries = new Map();
+      for (const [market, exchange] of markets) {
+        const rows = await source.listedStocks(market);
+        if (source !== client || !Array.isArray(rows)) throw Error('DATA_UNAVAILABLE');
+        for (const row of rows) {
+          if (
+            typeof row.symbol !== 'string' ||
+            !/^[A-Z0-9.-]+$/.test(row.symbol) ||
+            typeof row.name !== 'string'
+          )
+            continue;
+          const symbol = row.symbol.replace('.', '/');
+          if (!entries.has(symbol))
+            entries.set(symbol, { symbol, exchange, name: row.name || symbol, english: '' });
+        }
+      }
+      directory = entries;
+      directoryExpires = Date.now() + 86400000;
+      return directory;
+    })();
+    directoryRequest = request;
+    try {
+      return await request;
+    } finally {
+      if (directoryRequest === request) directoryRequest = undefined;
+    }
+  }
+  let catalogSymbols = [];
+  let catalogQueue = [];
+  let catalogEpoch = 0;
+  let quotes = {};
+  let sharesOutstanding = {};
+  let rankings = {};
+  let indicators = {};
+  let industries = {};
+  let sectorLookup;
+  let nextSectorLookup = 0;
+  async function refreshIndustries() {
+    if (!active() || !live || !client || sectorLookup || Date.now() < nextSectorLookup) return;
+    const source = client;
+    const load = (async () => {
+      const { sectors } = await source.sectors();
+      const mapping = {};
+      for (const { sectorId, name, depth } of sectors) {
+        if (source !== client) return;
+        if (depth !== 0 || !/^[A-Za-z0-9_-]{1,40}$/.test(sectorId) || typeof name !== 'string')
+          continue;
+        const { stocks } = await source.sectorStocks(sectorId);
+        for (const row of stocks) {
+          if (typeof row.symbol === 'string' && /^[A-Z0-9.-]+$/.test(row.symbol))
+            mapping[row.symbol] ??= name;
+        }
+      }
+      if (source !== client) return;
+      industries = mapping;
+      nextSectorLookup = Date.now() + 86400000;
+      publish();
+    })();
+    sectorLookup = load;
+    try {
+      await load;
+    } catch {
+      if (source === client) nextSectorLookup = Date.now() + 3600000;
+    } finally {
+      if (sectorLookup === load) sectorLookup = undefined;
+    }
+  }
+  let nextRankings = 0;
+  let fx;
+  let nextPrices = 0;
+  let nextFx = 0;
+  let listRequest;
+  async function refreshList() {
+    if (!live || !client || !active() || listRequest) return;
+    const source = client;
+    const batch = catalogQueue.shift();
+    const symbols = batch?.symbols ?? catalogSymbols;
+    const epoch = catalogEpoch;
+    const now = Date.now();
+    const tasks = [];
+    if (symbols.length && (batch || now >= nextPrices)) {
+      nextPrices = now + 15000;
+      if (batch)
+        tasks.push(
+          source.stocks(symbols.map(brokerSymbol)).then((rows) => {
+            if (source !== client || epoch !== catalogEpoch || !Array.isArray(rows)) return;
+            const requested = new Map(symbols.map((id) => [brokerSymbol(id), id]));
+            for (const row of rows) {
+              const id = requested.get(row.symbol);
+              const shares = Number(row.sharesOutstanding);
+              if (id && row.currency === 'USD' && Number.isFinite(shares) && shares > 0)
+                sharesOutstanding[id] = shares;
+            }
+          }),
+        );
+      tasks.push(
+        source.prices(symbols.map(brokerSymbol)).then((rows) => {
+          if (source !== client || epoch !== catalogEpoch) return;
+          const bySymbol = new Map(rows.map((row) => [row.symbol, row]));
+          Object.assign(
+            quotes,
+            Object.fromEntries(
+              symbols.flatMap((id) => {
+                const row = bySymbol.get(brokerSymbol(id));
+                const units = Math.round(Number(row?.lastPrice) * 10000);
+                return row?.currency === 'USD' && Number.isSafeInteger(units) && units > 0
+                  ? [[id, units]]
+                  : [];
+              }),
+            ),
+          );
+        }),
+      );
+    }
+    if (now >= nextRankings) {
+      nextRankings = now + 60000;
+      tasks.push(
+        source.indicators().then((rows) => {
+          if (source !== client || !Array.isArray(rows)) return;
+          for (const { symbol, lastPrice } of rows) {
+            if (symbol !== 'KOSPI' && symbol !== 'KOSDAQ') continue;
+            const value = Number(lastPrice);
+            if (!Number.isFinite(value) || value <= 0 || indicators[symbol]?.at(-1) === value)
+              continue;
+            indicators[symbol] = [...(indicators[symbol] ?? []).slice(-23), value];
+          }
+        }),
+      );
+      tasks.push(
+        source.rankings().then((result) => {
+          if (source !== client || !Array.isArray(result?.rankings)) return;
+          rankings = Object.fromEntries(
+            result.rankings
+              .filter((row) => row.currency === 'USD')
+              .map((row) => [
+                row.symbol,
+                {
+                  change: row.price?.changeRate == null ? null : Number(row.price.changeRate) * 100,
+                  volume: row.tradingVolume == null ? null : Number(row.tradingVolume),
+                  amount: row.tradingAmount == null ? null : Number(row.tradingAmount) * 10000,
+                },
+              ]),
+          );
+        }),
+      );
+    }
+    if (now >= nextFx) {
+      nextFx = now + 60000;
+      tasks.push(
+        source.exchangeRate().then((row) => {
+          if (source !== client) return;
+          const rate = Number(row?.rate);
+          const until = Date.parse(row?.validUntil);
+          if (
+            row?.baseCurrency === 'USD' &&
+            row.quoteCurrency === 'KRW' &&
+            Number.isFinite(rate) &&
+            rate > 0 &&
+            until > Date.now()
+          ) {
+            fx = { rate, until };
+            nextFx = until;
+          }
+        }),
+      );
+    }
+    if (!tasks.length) return;
+    const request = Promise.allSettled(tasks);
+    listRequest = request;
+    await request;
+    if (listRequest !== request) return;
+    listRequest = undefined;
+    publish();
+    if (catalogQueue.length) void refreshList();
+  }
   const external = async (callback) => {
     try {
       return { success: true, data: await callback(), error: null };
@@ -99,6 +289,8 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       client = connection?.client ?? market.createClient(market.fixtureTransport(() => clock));
       await client.authenticate();
       await refresh();
+      void refreshList();
+      void refreshIndustries();
     },
     stop() {
       if (getAccount().orders.some((o) => o.state === 'pending')) change(orders.cancelPending);
@@ -107,8 +299,36 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       controller?.abort();
       controller = undefined;
       client = undefined;
+      directory = new Map();
+      directoryRequest = undefined;
+      directoryExpires = 0;
+      listRequest = undefined;
+      quotes = {};
+      rankings = {};
+      indicators = {};
+      industries = {};
+      sectorLookup = undefined;
+      nextSectorLookup = 0;
+      sharesOutstanding = {};
+      nextRankings = 0;
+      fx = undefined;
+      nextPrices = nextFx = 0;
     },
     refresh,
+    refreshList,
+    loadDirectory,
+    directoryEntry: (symbol) => directory.get(symbol),
+    setCatalog(symbols, reset) {
+      if (reset) {
+        catalogEpoch++;
+        catalogQueue = [];
+        quotes = {};
+        sharesOutstanding = {};
+      }
+      catalogSymbols = symbols;
+      if (symbols.length) catalogQueue.push({ symbols });
+      void refreshList();
+    },
     invalidate() {
       generation++;
       busy = false;
@@ -129,7 +349,19 @@ function createSession({ getAccount, commit, selected, active, publish }) {
           (last.time >= session.open &&
             now - last.end <= 3 * market.MINUTE &&
             status === '실제 1분봉'));
-      return { clock: now, status, live, canTrade, page: currentPage };
+      return {
+        clock: now,
+        status,
+        live,
+        canTrade,
+        page: currentPage,
+        quotes,
+        rankings,
+        indicators,
+        industries,
+        sharesOutstanding,
+        exchangeRate: fx?.until > now ? fx.rate : null,
+      };
     },
     handlers: {
       'market:candles': (input) =>

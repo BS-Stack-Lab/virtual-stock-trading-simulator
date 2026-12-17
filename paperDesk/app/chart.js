@@ -75,6 +75,7 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
     if (Math.abs(y(p) - lastY) > 15) c.fillText(num(p), w - 5, y(p) + 4);
   }
   const barWidth = Math.max(2, Math.floor(dx * 0.67));
+  let lastLabelRight = -Infinity;
   bars.forEach((b, i) => {
     const cx = x(i);
     if (!isLine) {
@@ -93,7 +94,13 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
     if (i % Math.max(1, Math.ceil(bars.length / 5)) === 0) {
       c.fillStyle = '#6b7684';
       c.textAlign = i ? 'center' : 'left';
-      c.fillText(et.format(b.time), x(i), h - 5);
+      const label = et.format(b.time);
+      const width = c.measureText(label).width;
+      const left = x(i) - (i ? width / 2 : 0);
+      if (left >= lastLabelRight + 8) {
+        c.fillText(label, x(i), h - 5);
+        lastLabelRight = left + width;
+      }
     }
   });
   if (isLine) {

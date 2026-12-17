@@ -259,7 +259,7 @@ function snapshot() {
           accounts: paperAccounts
             .list(accounts)
             .filter((a) => a.source === tossSource)
-            .map(({ id, name }) => ({ id, name })),
+            .map(({ id, name, cash }) => ({ id, name, cash })),
         }
       : null,
     feedStatus,
@@ -308,7 +308,10 @@ async function action(type, payload) {
       switchTossAccount(created.id, created);
     } else switchTossAccount(payload);
   } else if (type === 'add' || type === 'browse') {
-    const entry = index.get(payload);
+    const entry =
+      isToss && tossSource === 'live'
+        ? (toss.directoryEntry(payload) ?? stocks[payload])
+        : index.get(payload);
     if (!entry) return '목록을 다시 확인하세요.';
     if (!stocks[payload]) {
       const item = { ...entry, base: 1000000 };
@@ -554,7 +557,7 @@ function boot() {
     send();
     return error;
   });
-  ipcMain.handle('lookup', (event, input) => {
+  ipcMain.handle('lookup', async (event, input) => {
     if (
       event.senderFrame !== win.webContents.mainFrame ||
       typeof input?.query !== 'string' ||
@@ -563,9 +566,18 @@ function boot() {
       input.page < 0
     )
       return { items: [], total: 0 };
-    const rows = input.query.trim() ? catalog.search(index, input.query) : [...index.values()];
-    const offset = input.page * 60;
-    return { items: rows.slice(offset, offset + 60), total: rows.length };
+    const liveCatalog = isToss && tossSource === 'live';
+    const directory = liveCatalog ? await toss.loadDirectory() : index;
+    const rows = input.query.trim()
+      ? catalog.search(directory, input.query)
+      : [...directory.values()];
+    const offset = input.page * 200;
+    const items = rows.slice(offset, offset + 200);
+    toss.setCatalog(
+      items.map((item) => item.symbol).filter((symbol) => /^[A-Z0-9./-]+$/.test(symbol)),
+      input.page === 0,
+    );
+    return { items, total: rows.length };
   });
   const handlers = {
     ...toss.handlers,
@@ -595,7 +607,10 @@ function boot() {
   setInterval(demo, 1800);
   setInterval(send, 500);
   setInterval(() => {
-    if (isToss && tossSource === 'live') void toss.refresh();
+    if (isToss && tossSource === 'live') {
+      void toss.refresh();
+      void toss.refreshList();
+    }
   }, 15000);
   app.on('before-quit', () => {
     feed?.stop();

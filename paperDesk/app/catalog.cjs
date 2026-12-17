@@ -30,11 +30,15 @@ function directory(rows) {
 function search(map, value) {
   const query = value.trim().toUpperCase().replace(/[.-]/g, '/');
   if (!query) return [];
-  const rank = (s) => (s.symbol === query ? 0 : s.symbol.startsWith(query) ? 1 : 2);
+  const normalizeSymbol = (symbol) => symbol.replace(/[.-]/g, '/');
+  const rank = (s) => {
+    const symbol = normalizeSymbol(s.symbol);
+    return symbol === query ? 0 : symbol.startsWith(query) ? 1 : 2;
+  };
   return [...map.values()]
     .filter(
       (s) =>
-        s.symbol.includes(query) ||
+        normalizeSymbol(s.symbol).includes(query) ||
         [s.name, s.english].some((name) => name.toUpperCase().includes(value.trim().toUpperCase())),
     )
     .sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
