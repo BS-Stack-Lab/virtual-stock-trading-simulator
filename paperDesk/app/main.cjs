@@ -196,7 +196,11 @@ function demo() {
 function snapshot() {
   const now = Date.now();
   return {
-    tossConnection: { remembered: credentialStore.exists(), status: restoreStatus },
+    tossConnection: {
+      remembered: credentialStore.exists(),
+      status: restoreStatus,
+      restoring,
+    },
     mode: isToss ? 'toss' : 'demo',
     toss: isToss
       ? {
@@ -230,6 +234,10 @@ function send() {
   if (win && !win.isDestroyed()) win.webContents.send('state', snapshot());
 }
 async function action(type, payload) {
+  if (type === 'toss-restore') {
+    await restoreToss();
+    return null;
+  }
   if (type === 'toss-forget') {
     restoreEpoch++;
     credentialStore.clear();
@@ -305,10 +313,16 @@ const { createCredentialStore, valid } = require('./tossCredentials.cjs');
 let credentialStore;
 let loginAttempt;
 let restoreStatus = '';
+let restoring = false;
+let restoreEpoch = 0;
 async function connectToss(input, restore = false) {
   const reject = (code) => ({ success: false, data: null, error: { code } });
   if (input?.provider !== 'toss-live' || connectingToss || !valid(input))
     return reject('AUTH_FAILED');
+  if (!restore) {
+    restoreEpoch++;
+    restoreStatus = '';
+  }
   const controller = new AbortController();
   loginAttempt = controller;
   connectingToss = true;
@@ -349,23 +363,34 @@ async function connectToss(input, restore = false) {
   }
 }
 async function restoreToss() {
-  if (!credentialStore.exists()) return;
+  if (restoring || connectingToss || isToss || !credentialStore.exists()) return;
+  restoring = true;
   const epoch = restoreEpoch;
   restoreStatus = '저장된 연결 복원 중';
   send();
   try {
     const secret = await credentialStore.read();
-    if (!secret || epoch !== restoreEpoch || connectingToss || isToss) return;
+    if (epoch !== restoreEpoch || connectingToss || isToss) return;
+    if (!secret) {
+      restoreStatus = '';
+      return;
+    }
+    restoreStatus = '토스에 연결 중';
+    send();
     const result = await connectToss({ ...secret, provider: 'toss-live' }, true);
     if (epoch === restoreEpoch && !result.success)
       restoreStatus = '자동 연결 실패 · 키, 허용 IP 또는 네트워크를 확인하세요.';
-  } catch {
-    if (epoch === restoreEpoch) restoreStatus = '저장된 키를 열 수 없어요. 다시 연결하세요.';
+  } catch (error) {
+    if (epoch === restoreEpoch)
+      restoreStatus =
+        error.message === 'SECURE_STORAGE_TIMEOUT'
+          ? '보안 저장소 응답이 지연됐어요. Mac에서 키체인 요청을 확인한 뒤 다시 시도하세요.'
+          : '저장된 키를 열 수 없어요. 다시 연결하세요.';
   } finally {
+    restoring = false;
     send();
   }
 }
-let restoreEpoch = 0;
 function boot() {
   file = join(app.getPath('userData'), 'practice-v1.json');
   credentialStore = createCredentialStore(

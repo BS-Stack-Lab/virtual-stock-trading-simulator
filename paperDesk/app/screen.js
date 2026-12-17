@@ -737,6 +737,7 @@ for (const dialog of [$('accounts-dialog'), $('my-page-dialog')]) {
   };
 }
 $('my-connect').onclick = () => $('toss-live').click();
+$('toss-restore').onclick = () => void action('toss-restore');
 $('toss-forget').onclick = async () => {
   const error = await action('toss-forget');
   if (error) notify(error);
@@ -798,6 +799,8 @@ function renderRight() {
     (state.tossConnection.remembered
       ? '이 기기에 저장된 토스 연결이 있어요.'
       : '저장된 토스 연결이 없어요.');
+  $('toss-restore').hidden = !state.tossConnection.remembered || !!state.toss?.live;
+  $('toss-restore').disabled = state.tossConnection.restoring;
   $('toss-forget').disabled = !state.tossConnection.remembered;
   if (list.hidden) return;
   const quotes = state.stocks.filter((item) => item.bars.length || item.book);

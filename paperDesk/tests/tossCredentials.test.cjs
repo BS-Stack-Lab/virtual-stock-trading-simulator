@@ -40,3 +40,24 @@ test('연결 키는 계좌 파일과 분리해 암호화하고 재시작 후 복
   );
   fs.rmdirSync(directory);
 });
+
+test('보안 저장소 응답 시간 초과 후에도 저장된 키로 다시 시도할 수 있다', async (t) => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'paperdesk-vault-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'toss-connection.enc');
+  const bytes = Buffer.from('encrypted fixture');
+  fs.writeFileSync(path, bytes);
+  const credentials = { clientId: 'test-id', clientSecret: 'fixture-secret' };
+  let attempts = 0;
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    decryptStringAsync: () => {
+      if (++attempts === 1) return new Promise(() => {});
+      return Promise.resolve({ result: JSON.stringify({ version: 1, ...credentials }) });
+    },
+  };
+  const store = createCredentialStore(path, storage, 'darwin', 10);
+  await assert.rejects(store.read(), /SECURE_STORAGE_TIMEOUT/);
+  assert.deepEqual(fs.readFileSync(path), bytes);
+  assert.deepEqual(await store.read(), credentials);
+});
