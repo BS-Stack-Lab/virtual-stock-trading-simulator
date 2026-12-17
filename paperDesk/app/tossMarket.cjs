@@ -41,18 +41,23 @@ function createClient(
 ) {
   let token,
     expires = 0,
-    issuing,
-    retryAt = 0;
+    issuing;
+  const retryAt = new Map();
   const pending = new Map();
   async function request(path, options) {
-    if (now() < retryAt) throw Error('RATE_LIMITED');
+    const group = path.startsWith('/api/v1/sectors')
+      ? 'sector'
+      : path.startsWith('/api/v1/exchange-rate?')
+        ? 'fx'
+        : 'market';
+    if (now() < (retryAt.get(group) ?? 0)) throw Error('RATE_LIMITED');
     const response = await transport(path, options);
     if (response.status === 429 || response.headers?.get('X-RateLimit-Remaining') === '0') {
       const wait =
         Number(response.headers?.get('Retry-After')) ||
         Number(response.headers?.get('X-RateLimit-Reset')) ||
         1;
-      retryAt = now() + wait * 1000;
+      retryAt.set(group, now() + wait * 1000);
     }
     if (response.status === 429) throw Error('RATE_LIMITED');
     if (response.status === 401 || response.status === 403) {
@@ -121,7 +126,35 @@ function createClient(
       );
     return pending.get(key);
   }
-  return { authenticate, candles };
+  async function read(path, values) {
+    await authenticate();
+    const query = new URLSearchParams(values).toString();
+    const { result } = await request(query ? path + '?' + query : path, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    return result;
+  }
+  return {
+    authenticate,
+    candles,
+    sectors: () => read('/api/v1/sectors'),
+    sectorStocks: (id) =>
+      read('/api/v1/sectors/' + encodeURIComponent(id) + '/stocks', { marketCountry: 'US' }),
+    indicators: () => read('/api/v1/market-indicators/prices', { symbols: 'KOSPI,KOSDAQ' }),
+    rankings: () =>
+      read('/api/v1/rankings', {
+        marketCountry: 'US',
+        type: 'MARKET_TRADING_AMOUNT',
+        duration: '1d',
+        count: '100',
+      }),
+    listedStocks: (market) => read('/api/v1/stocks/all', { market, status: 'ACTIVE' }),
+    stocks: (symbols) => read('/api/v1/stocks', { symbols: symbols.join(',') }),
+    prices: (symbols) => read('/api/v1/prices', { symbols: symbols.join(',') }),
+    exchangeRate: () =>
+      read('/api/v1/exchange-rate', { baseCurrency: 'USD', quoteCurrency: 'KRW' }),
+  };
 }
 
 function fixtureTransport(getReplayTime) {
@@ -166,7 +199,25 @@ function liveTransport(signal, fetcher = fetch) {
       ((url.pathname === '/oauth2/token' && !url.search && options.method === 'POST') ||
         (url.pathname === '/api/v1/candles' &&
           options.method === 'GET' &&
-          url.searchParams.get('interval') === '1m'));
+          url.searchParams.get('interval') === '1m') ||
+        (options.method === 'GET' &&
+          (((url.pathname === '/api/v1/prices' || url.pathname === '/api/v1/stocks') &&
+            /^[A-Z0-9.-]+(?:,[A-Z0-9.-]+){0,199}$/.test(url.searchParams.get('symbols') ?? '')) ||
+            (url.pathname === '/api/v1/stocks/all' &&
+              ['NASDAQ', 'NYSE', 'AMEX', 'US_ETC'].includes(url.searchParams.get('market')) &&
+              url.searchParams.get('status') === 'ACTIVE') ||
+            (url.pathname === '/api/v1/sectors' && !url.search) ||
+            (/^\/api\/v1\/sectors\/[A-Za-z0-9_-]{1,40}\/stocks$/.test(url.pathname) &&
+              url.searchParams.get('marketCountry') === 'US') ||
+            (url.pathname === '/api/v1/market-indicators/prices' &&
+              url.searchParams.get('symbols') === 'KOSPI,KOSDAQ') ||
+            (url.pathname === '/api/v1/rankings' &&
+              url.searchParams.get('marketCountry') === 'US' &&
+              url.searchParams.get('type') === 'MARKET_TRADING_AMOUNT' &&
+              url.searchParams.get('duration') === '1d') ||
+            (url.pathname === '/api/v1/exchange-rate' &&
+              url.searchParams.get('baseCurrency') === 'USD' &&
+              url.searchParams.get('quoteCurrency') === 'KRW'))));
     if (!allowed) throw Error('DATA_UNAVAILABLE');
     return fetcher(url, {
       ...options,

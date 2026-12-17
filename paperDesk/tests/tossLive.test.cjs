@@ -4,7 +4,7 @@ const { liveTransport } = require('../app/tossMarket.cjs');
 const { usSession } = require('../app/usSession.cjs');
 const accounts = require('../app/paperAccounts.cjs');
 
-test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 1분봉만 허용한다', async () => {
+test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용 시세 경로만 허용한다', async () => {
   const controller = new AbortController();
   const calls = [];
   const request = liveTransport(controller.signal, async (url, options) =>
@@ -12,7 +12,11 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 1분봉만 �
   );
   await request('/oauth2/token', { method: 'POST' });
   await request('/api/v1/candles?symbol=AAPL&interval=1m', { method: 'GET' });
+  await request('/api/v1/prices?symbols=AAPL,MSFT', { method: 'GET' });
+  await request('/api/v1/exchange-rate?baseCurrency=USD&quoteCurrency=KRW', { method: 'GET' });
   for (const [url, method] of [
+    ['/api/v1/prices?symbols=AAPL', 'POST'],
+    ['/api/v1/exchange-rate?baseCurrency=KRW&quoteCurrency=USD', 'GET'],
     ['/api/v1/orders', 'POST'],
     ['/api/v1/accounts', 'GET'],
     ['https://elsewhere.example/oauth2/token', 'POST'],

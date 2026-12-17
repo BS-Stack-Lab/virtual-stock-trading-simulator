@@ -28,27 +28,33 @@ async function run() {
     assert.match(await page.locator('#korea-clock').innerText(), /한국.*KST/);
     assert.equal(await page.locator('#toss-mode').count(), 0);
     await page.screenshot({ path: path.join(profile, 'invest.png'), scale: 'css' });
-    await page.locator('#my-page').click();
+    await page.locator('#preferences').click();
+    assert.ok(await page.locator('#workspace').isVisible());
     assert.equal(await page.locator('#update-check').isVisible(), true);
     await page.screenshot({ path: path.join(profile, 'profile.png'), scale: 'css' });
-    await page.locator('#workspace-tab').click();
+    await page.keyboard.press('Escape');
+    assert.ok(!(await page.locator('#my-page-dialog').isVisible()));
+    await page.locator('#accounts-tab').click();
+    assert.match(await page.locator('#account-balances').innerText(), /데모 가상 계좌/);
+    assert.ok(await page.locator('#accounts-dialog #metrics').isVisible());
+    await page.keyboard.press('Escape');
     await page.locator('[data-panel="recent"]').click();
     assert.match(await page.locator('#right-list').innerText(), /최근 본 종목이 없어요/);
     await page.screenshot({ path: path.join(profile, 'recent.png'), scale: 'css' });
     await page.locator('[data-panel="watch"]').click();
     assert.match(await page.locator('#right-list').innerText(), /엔비디아/);
-    assert.equal(await page.locator('#market').isVisible(), true);
+    assert.equal(await page.locator('#market').isVisible(), false);
     await page.screenshot({ path: path.join(profile, 'watch.png'), scale: 'css' });
     await page.locator('[data-panel="live"]').click();
     await page.locator('#right-sort').selectOption('rising');
     assert.ok((await page.locator('#right-list [data-side-symbol]').count()) > 0);
     await page.screenshot({ path: path.join(profile, 'live.png'), scale: 'css' });
     await page.locator('[data-panel="order"]').click();
-    assert.equal(await page.locator('#results [data-ticker]').count(), 60);
-    await page.locator('#next-page').click();
-    await page.waitForFunction(() =>
-      document.getElementById('page-index').textContent.startsWith('2 /'),
-    );
+    assert.equal(await page.locator('#results [data-ticker]').count(), 200);
+    await page.locator('#results').evaluate((list) => {
+      list.scrollTop = list.scrollHeight * 0.51;
+    });
+    await page.waitForFunction(() => document.querySelector('#results').childElementCount === 400);
     await page.locator('#catalog-tabs button:last-child').click();
     await page.waitForSelector('#NVDA');
     assert.equal(await instance.evaluate(() => typeof WebSocket), 'function');
@@ -87,10 +93,6 @@ async function run() {
     await click('#currency-krw');
     assert.match(await text('#detail-price'), /^\$/);
     assert.ok(await page.locator('#fx-status').isVisible());
-    await fill('#fx-rate', '1350');
-    assert.ok(!(await page.locator('#fx-status').isVisible()));
-    assert.match(await text('#detail-price'), /^[\d,]+원$/);
-    assert.match(await text('#right-cash'), /원$/);
     await click('#currency-usd');
     assert.match(await text('#detail-price'), /^\$/);
     assert.ok(await page.locator('#ticket').isVisible());
@@ -103,7 +105,7 @@ async function run() {
     const catalogRow = page.locator('[data-ticker="AAPL"]');
     await catalogRow.hover();
     assert.ok(await catalogRow.evaluate((row) => row.matches(':hover')));
-    assert.equal(await catalogRow.locator(':scope > span').count(), 4);
+    assert.equal(await catalogRow.locator(':scope > span').count(), 9);
     assert.ok(await page.locator('#search').isVisible());
     assert.equal(await text('#name'), '애플');
     await fill('#search', 'BRK.B');
@@ -135,6 +137,68 @@ async function run() {
         if (target.origin !== 'https://openapi.tossinvest.com') throw Error('unexpected host');
         if (target.pathname === '/oauth2/token' && options.method === 'POST')
           return new Response(JSON.stringify({ access_token: 'mocktoken', expires_in: 3600 }));
+        if (target.pathname === '/api/v1/sectors')
+          return Response.json({
+            result: { sectors: [{ sectorId: '10', name: '금융', depth: 0 }] },
+          });
+        if (target.pathname === '/api/v1/sectors/10/stocks')
+          return Response.json({ result: { stocks: [{ symbol: 'AAAP' }] } });
+        if (target.pathname === '/api/v1/market-indicators/prices')
+          return Response.json({
+            result: [
+              { symbol: 'KOSPI', lastPrice: '2812.45' },
+              { symbol: 'KOSDAQ', lastPrice: '845.32' },
+            ],
+          });
+        if (target.pathname === '/api/v1/rankings')
+          return Response.json({
+            result: {
+              rankings: [
+                {
+                  symbol: 'AAAP',
+                  currency: 'USD',
+                  price: { changeRate: '0.0125' },
+                  tradingAmount: '25000',
+                },
+              ],
+            },
+          });
+        if (target.pathname === '/api/v1/exchange-rate')
+          return Response.json({
+            result: {
+              baseCurrency: 'USD',
+              quoteCurrency: 'KRW',
+              rate: '1350',
+              validUntil: new Date(at + 60000).toISOString(),
+            },
+          });
+        if (target.pathname === '/api/v1/stocks/all')
+          return Response.json({
+            result:
+              target.searchParams.get('market') === 'NASDAQ'
+                ? [
+                    { symbol: 'AAAP', name: '토스 테스트 펀드' },
+                    ...Array.from({ length: 400 }, (_, i) => ({
+                      symbol: 'ZZQ' + i,
+                      name: '토스 전용 종목 ' + i,
+                    })),
+                  ]
+                : [],
+          });
+        if (target.pathname === '/api/v1/stocks')
+          return Response.json({
+            result: target.searchParams
+              .get('symbols')
+              .split(',')
+              .map((symbol) => ({ symbol, currency: 'USD', sharesOutstanding: '1000' })),
+          });
+        if (target.pathname === '/api/v1/prices')
+          return Response.json({
+            result: target.searchParams
+              .get('symbols')
+              .split(',')
+              .map((symbol) => ({ symbol, currency: 'USD', lastPrice: '101' })),
+          });
         if (target.pathname !== '/api/v1/candles' || options.method !== 'GET')
           throw Error('unexpected endpoint');
         const candles = [0, 1, 2].map((i) => ({
@@ -156,6 +220,42 @@ async function run() {
     await page.waitForFunction(() =>
       document.getElementById('mode').textContent.includes('실제 1분봉'),
     );
+    await click('#currency-krw');
+    await page.waitForFunction(() => document.getElementById('cash').textContent.endsWith('원'));
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#results [data-ticker] > span:nth-child(2)').textContent ===
+        '136,350원',
+    );
+    assert.equal(await page.locator('#fx-rate').count(), 0);
+    await click('[data-panel="watch"]');
+    assert.match(await text('#market-indicators'), /2,812.45/);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#results [data-ticker]').children[4].textContent ===
+        '136,350,000원',
+    );
+    await page.waitForFunction(
+      () => document.querySelector('#results [data-ticker]').children[7].textContent === '금융',
+    );
+    await page.screenshot({ path: path.join(profile, 'overview-krw.png'), scale: 'css' });
+    assert.match(
+      await page.locator('#results [data-ticker]').first().innerText(),
+      /토스 테스트 펀드/,
+    );
+    assert.equal(await page.locator('#results [data-ticker]').count(), 200);
+    await page.locator('#results').evaluate((list) => {
+      list.scrollTop = list.scrollHeight * 0.51;
+    });
+    await page.waitForFunction(() => document.querySelector('#results').childElementCount === 400);
+    await fill('#search', '토스 전용 종목 399');
+    await page.waitForSelector('[data-ticker="ZZQ399"]');
+    assert.equal(await page.locator('#results [data-ticker]').count(), 1);
+    await fill('#search', '');
+    await page.waitForSelector('[data-ticker="AAAP"]');
+    await click('[data-panel="order"]');
+    await click('#currency-usd');
+    await click('#accounts-tab');
     await click('#paper-new');
     await fill('#paper-name', '소액 연습');
     await fill('#paper-funds', '321.50');
@@ -164,6 +264,7 @@ async function run() {
       document.getElementById('cash').textContent.includes('321.50'),
     );
     const accountId = await page.locator('#paper-account').inputValue();
+    await page.keyboard.press('Escape');
     await click('#submit');
     await page.waitForFunction(() => document.getElementById('pendingCount').textContent === '1');
     await instance.evaluate(() => globalThis.advanceTossTestClock());
@@ -177,6 +278,8 @@ async function run() {
     await page.locator('#paper-account').selectOption(accountId);
     await page.waitForFunction(() => document.getElementById('holdingCount').textContent === '1');
     const calls = await instance.evaluate(() => globalThis.tossTestCalls);
+    assert.equal(calls.filter(([, endpoint]) => endpoint === '/api/v1/stocks/all').length, 4);
+    assert.ok(calls.filter(([, endpoint]) => endpoint === '/api/v1/prices').length >= 2);
     assert.equal(calls.filter(([, endpoint]) => endpoint === '/oauth2/token').length, 1);
     assert.ok(
       calls.every(
@@ -184,7 +287,17 @@ async function run() {
           host === 'https://openapi.tossinvest.com' &&
           (endpoint === '/oauth2/token'
             ? method === 'POST'
-            : endpoint === '/api/v1/candles' && method === 'GET'),
+            : [
+                '/api/v1/candles',
+                '/api/v1/prices',
+                '/api/v1/stocks',
+                '/api/v1/stocks/all',
+                '/api/v1/sectors',
+                '/api/v1/sectors/10/stocks',
+                '/api/v1/exchange-rate',
+                '/api/v1/rankings',
+                '/api/v1/market-indicators/prices',
+              ].includes(endpoint) && method === 'GET'),
       ),
     );
     assert.deepEqual(errors, []);

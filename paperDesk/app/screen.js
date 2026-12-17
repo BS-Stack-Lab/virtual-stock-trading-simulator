@@ -6,7 +6,7 @@ function validRate(value) {
   return Number.isFinite(value) && value >= 0.01 && value <= 100000;
 }
 let currency = localStorage.getItem('display-currency') === 'KRW' ? 'KRW' : 'USD';
-let exchangeRate = Number(localStorage.getItem('display-exchange-rate'));
+let exchangeRate;
 function money(v, usdFormatter = fmt) {
   if (!Number.isFinite(v)) return '—';
   const sign = v < 0 ? '−' : '';
@@ -226,7 +226,7 @@ function renderOrder() {
 function chart() {
   if (stock)
     window.drawChart(stock, interval, isLine, cursor, (value) =>
-      currency === 'KRW' ? money(value) : (value / 10000).toFixed(2),
+      currency === 'KRW' && validRate(exchangeRate) ? money(value) : (value / 10000).toFixed(2),
     );
 }
 function suggest(value) {
@@ -234,6 +234,7 @@ function suggest(value) {
 }
 function render(next) {
   const first = !state;
+  const sourceChanged = !!state?.toss?.live !== !!next.toss?.live;
   const reset = state?.selected !== next.selected || state?.mode !== next.mode;
   if (state && state.selected !== next.selected) {
     recent.delete(next.selected);
@@ -241,6 +242,9 @@ function render(next) {
     if (recent.size > 40) recent.delete(recent.values().next().value);
   }
   state = next;
+  exchangeRate = state.toss?.exchangeRate;
+  renderCurrency();
+  renderIndicators();
   stock = state.stocks.find((s) => s.symbol === state.selected);
   if (reset) {
     $('qty').value = 1;
@@ -259,8 +263,10 @@ function render(next) {
       list.some((item, i) => menu.options[i]?.value !== item.id)
     )
       menu.replaceChildren(...list.map((item) => new Option(item.name, item.id)));
-    menu.value = state.account.id;
+    if (menu.value !== state.account.id) menu.value = state.account.id;
   }
+
+  if ($('accounts-dialog').open) renderAccounts();
 
   if (toss && isLimit) {
     isLimit = false;
@@ -289,7 +295,7 @@ function render(next) {
   $('exchange').textContent =
     stock.symbol +
     '  ·  ' +
-    { NAS: 'NASDAQ', NYS: 'NYSE', AMS: 'AMEX' }[stock.exchange] +
+    ({ NAS: 'NASDAQ', NYS: 'NYSE', AMS: 'AMEX' }[stock.exchange] ?? stock.exchange) +
     '  ·  USD';
   updateHTML('badge', logo(stock));
   $('price').textContent = money(price(stock));
@@ -302,7 +308,7 @@ function render(next) {
     : rate(stock.rate) || stock.history || '최근 분봉';
   $('change').className = tone(stock.rate);
   renderList();
-  if (first) void search();
+  if (first || sourceChanged) void search();
   chart();
   renderOrder();
   renderPortfolio();
@@ -322,37 +328,137 @@ const clockOverride = () => Date.now();
 let requestId = 0,
   catalogPage = 0,
   onlyWatch = false;
+let catalogTotal = 0;
+let catalogLoading = false;
+function renderIndicators() {
+  const indicators = state.toss?.indicators;
+  const cards = [
+    ['코스피', indicators?.KOSPI ?? []],
+    ['코스닥', indicators?.KOSDAQ ?? []],
+    ['달러 환율', validRate(exchangeRate) ? [exchangeRate] : []],
+    ['나스닥 100 선물', null],
+    ['나스닥', null],
+    ['S&P 500', null],
+    ['필라델피아 반도체', null],
+    ['VIX', null],
+    ['비트코인', null],
+    ['금', null],
+  ];
+  updateHTML(
+    'market-indicators',
+    cards
+      .map(([name, values]) => {
+        const last = values?.at(-1);
+        let chart = '';
+        if (values?.length > 1) {
+          const minimum = Math.min(...values);
+          const range = Math.max(...values) - minimum || 1;
+          const points = values
+            .map((value, index) =>
+              [(index * 100) / (values.length - 1), 27 - ((value - minimum) * 24) / range].join(
+                ',',
+              ),
+            )
+            .join(' ');
+          const color = last < values[0] ? 'down' : 'up';
+          chart =
+            '<svg viewBox="0 0 100 30" aria-hidden="true" class="' +
+            color +
+            '"><polyline points="' +
+            points +
+            '"/></svg>';
+        }
+        return (
+          '<article><span>' +
+          name +
+          '</span><strong>' +
+          (last === undefined
+            ? values
+              ? '시세 대기'
+              : 'API 미제공'
+            : fmt.format(last) + (name === '달러 환율' ? '원' : '')) +
+          '</strong>' +
+          chart +
+          '</article>'
+        );
+      })
+      .join(''),
+  );
+}
 function updateCatalogPrices() {
   const listed = new Map(state.stocks.map((item) => [item.symbol, item]));
   for (const button of $('results').querySelectorAll('[data-ticker]')) {
     const item = listed.get(button.dataset.ticker);
     button.classList.toggle('active', item?.symbol === state.selected);
-    const [priceCell, changeCell, volumeCell] = [...button.children].slice(1);
-    priceCell.textContent = item?.bars.length ? money(price(item)) : '시세 대기';
-    changeCell.textContent = rate(item?.rate) || '—';
-    changeCell.className = tone(item?.rate);
-    volumeCell.textContent = item?.bars.at(-1)?.volume?.toLocaleString() ?? '—';
+    const [
+      priceCell,
+      changeCell,
+      amountCell,
+      capCell,
+      volumeCell,
+      ratioCell,
+      industryCell,
+      aiCell,
+    ] = [...button.children].slice(1);
+    const latest = state.toss?.quotes?.[button.dataset.ticker] ?? (item && price(item));
+    priceCell.textContent = Number.isFinite(latest) ? money(latest) : '시세 대기';
+    const summary = state.toss?.rankings?.[button.dataset.ticker.replace('/', '.')];
+    const change = summary?.change ?? item?.rate;
+    changeCell.textContent = rate(change) || '—';
+    changeCell.className = tone(change);
+    amountCell.textContent = money(summary?.amount);
+    const shares = state.toss?.sharesOutstanding?.[button.dataset.ticker];
+    capCell.textContent = money(
+      Number.isFinite(shares) && Number.isFinite(latest) ? shares * latest : NaN,
+    );
+    const volume = summary?.volume ?? item?.bars.at(-1)?.volume;
+    volumeCell.textContent = Number.isFinite(volume) ? volume.toLocaleString() : '—';
+    ratioCell.textContent = aiCell.textContent = '—';
+    ratioCell.title = aiCell.title = '토스증권 공개 API 미제공';
+    industryCell.textContent =
+      state.toss?.industries?.[button.dataset.ticker.replace('/', '.')] ?? '—';
+    industryCell.title = industryCell.textContent;
+    volumeCell.title = summary?.volume != null ? '일 거래량' : '최근 분봉 거래량';
   }
 }
-async function search() {
+async function search(append = false) {
+  const results = $('results');
+  if (append && (catalogLoading || results.hidden || results.childElementCount >= catalogTotal))
+    return;
   const id = ++requestId;
   const query = $('search').value.trim();
   const showWatch = onlyWatch && !query;
-  const results = $('results');
-  results.replaceChildren();
-  results.hidden = showWatch;
-  $('stocks').hidden = !showWatch;
-  $('catalog-columns').hidden = showWatch;
-  $('catalog-pagination').hidden = true;
-  $('noResults').hidden = true;
+  if (!append) {
+    catalogPage = 0;
+    catalogTotal = 0;
+    results.replaceChildren();
+    results.scrollTop = 0;
+    results.hidden = showWatch;
+    $('stocks').hidden = !showWatch;
+    $('catalog-columns').hidden = showWatch;
+    $('noResults').hidden = true;
+  }
   if (showWatch) {
+    catalogLoading = false;
     renderList();
     return;
   }
-  const { items, total } = await window.desk.lookup({ query, page: catalogPage });
+  catalogLoading = true;
+  let response;
+  try {
+    response = await window.desk.lookup({ query, page: catalogPage });
+  } catch {
+    if (id === requestId) notify('종목 목록을 불러오지 못했어요.');
+    return;
+  } finally {
+    if (id === requestId) catalogLoading = false;
+  }
   if (id !== requestId) return;
+  const { items, total } = response;
+  catalogTotal = items.length ? total : results.childElementCount;
+  catalogPage++;
   $('count').textContent = total.toLocaleString();
-  $('noResults').hidden = !!items.length;
+  $('noResults').hidden = append || !!items.length;
   for (const item of items) {
     const button = document.createElement('button');
     button.dataset.ticker = item.symbol;
@@ -363,32 +469,24 @@ async function search() {
     ticker.textContent = item.symbol + ' · ' + exchange;
     name.title = item.name;
     name.append(ticker);
-    button.append(name, ...Array.from({ length: 3 }, () => document.createElement('span')));
+    button.append(name, ...Array.from({ length: 8 }, () => document.createElement('span')));
     button.onclick = async () => {
       await selectAndOpen('browse', item.symbol);
     };
     results.append(button);
   }
   updateCatalogPrices();
-  results.scrollTop = 0;
-  const pages = Math.ceil(total / 60);
-  $('catalog-pagination').hidden = pages < 2;
-  $('page-index').textContent = catalogPage + 1 + ' / ' + pages;
-  $('prev-page').disabled = catalogPage === 0;
-  $('next-page').disabled = catalogPage + 1 >= pages;
 }
 function resetCatalog() {
-  catalogPage = 0;
   void search();
 }
-$('search').oninput = resetCatalog;
-$('prev-page').onclick = () => {
-  catalogPage--;
-  void search();
+$('search').oninput = () => {
+  if (detailOpen) showDetail(false);
+  resetCatalog();
 };
-$('next-page').onclick = () => {
-  catalogPage++;
-  void search();
+$('results').onscroll = (event) => {
+  const list = event.currentTarget;
+  if (list.scrollTop + list.clientHeight > list.scrollHeight / 2) void search(true);
 };
 [...$('catalog-tabs').children].forEach(
   (button, index) =>
@@ -592,15 +690,56 @@ $('demo').onclick = async () => {
 subscribe(render);
 action('ready');
 
-function showPage(profile) {
-  $('workspace').hidden = profile;
-  $('my-page-dialog').hidden = !profile;
-  $('my-page').setAttribute('aria-pressed', String(profile));
-  $('workspace-tab').setAttribute('aria-pressed', String(!profile));
-  if (!profile) chart();
+const accountControls = $('paper-account-controls');
+const orderControlsParent = accountControls.parentNode;
+function renderAccounts() {
+  const list = $('account-balances');
+  const accounts = state.toss?.accounts ?? [
+    {
+      id: state.mode,
+      cash: state.account.cash,
+      name: state.mode === 'kis' ? 'KIS 가상 계좌' : '데모 가상 계좌',
+    },
+  ];
+  $('account-mode').textContent = state.toss
+    ? '거래할 가상 계좌를 선택하거나 추가하세요.'
+    : '현재 시세 모드의 가상 계좌입니다.';
+  const rows = accounts.map(({ id, name, cash }) => {
+    const row = document.createElement('li');
+    row.textContent = name + (id === state.account.id ? ' · 선택됨' : '') + ' · ' + money(cash);
+    return row;
+  });
+  const signature = JSON.stringify(rows.map((row) => row.textContent));
+  if (list.dataset.signature !== signature) {
+    list.replaceChildren(...rows);
+    list.dataset.signature = signature;
+  }
 }
-$('my-page').onclick = () => showPage(true);
-$('workspace-tab').onclick = () => showPage(false);
+$('accounts-tab').onclick = () => {
+  if (!state) return;
+  $('account-controls-slot').append(accountControls);
+  renderAccounts();
+  $('accounts-dialog').showModal();
+};
+$('accounts-dialog').onclose = () =>
+  orderControlsParent.querySelector('#side').before(accountControls);
+$('preferences').onclick = () => $('my-page-dialog').showModal();
+$('workspace-tab').onclick = () => {
+  if (detailOpen) showDetail(false);
+};
+for (const dialog of [$('accounts-dialog'), $('my-page-dialog')]) {
+  dialog.onclick = (event) => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    if (
+      event.clientX < box.left ||
+      event.clientX >= box.right ||
+      event.clientY < box.top ||
+      event.clientY >= box.bottom
+    )
+      dialog.close();
+  };
+}
 $('my-connect').onclick = () => $('toss-live').click();
 $('toss-forget').onclick = async () => {
   const error = await action('toss-forget');
@@ -634,7 +773,7 @@ async function update(type) {
 $('update-check').onclick = () => update('update-check');
 $('update-install').onclick = () => update('update-install');
 
-let rightPanel = 'invest';
+let rightPanel = 'watch';
 const recent = new Set();
 const panelNames = {
   invest: '내 투자',
@@ -653,6 +792,7 @@ function renderRight() {
   $('right-cash').textContent = money(state.account.cash);
   const list = $('right-list');
   list.hidden = ['invest', 'order'].includes(rightPanel);
+  $('right-pane').classList.toggle('watch-panel', rightPanel === 'watch' && !detailOpen);
   $('right-sort-label').hidden = rightPanel !== 'live';
   $('right-feed-note').hidden = rightPanel !== 'live';
   $('right-feed-note').textContent =
@@ -689,9 +829,23 @@ function renderRight() {
     button.dataset.sideSymbol = symbol;
     const name = document.createElement('span');
     name.textContent = item?.name ?? symbol;
-    const value = document.createElement('small');
-    value.textContent = item ? money(price(item)) : '—';
-    button.append(name, value);
+    const emblem = document.createElement('span');
+    emblem.className = 'watch-emblem';
+    emblem.setAttribute('aria-hidden', 'true');
+    emblem.title = '토스증권 공개 API에서 로고를 제공하지 않아요';
+    emblem.textContent = '·';
+    const value = document.createElement('span');
+    value.className = 'watch-value';
+    const latest = state.toss?.quotes?.[symbol] ?? (item && price(item));
+    value.textContent = money(latest);
+    const change = state.toss?.rankings?.[symbol.replace('/', '.')]?.change ?? item?.rate;
+    if (Number.isFinite(change)) {
+      const movement = document.createElement('small');
+      movement.className = tone(change);
+      movement.textContent = rate(change);
+      value.append(movement);
+    }
+    button.append(emblem, name, value);
     return button;
   });
   if (!rows.length) {
@@ -793,8 +947,7 @@ function showDetail(value) {
   $('detail-heading').hidden = !value;
   $('detail-quotes').hidden = !value;
   $('watch').hidden = value;
-  $('metrics').hidden = value;
-  $('detail-open').hidden = value;
+  $('market').hidden = !value;
   if (value) {
     $('workspace').append($('ticket'), $('portfolio'));
     $('detail-depth').append($('depth'));
@@ -818,31 +971,21 @@ async function selectAndOpen(type, symbol) {
 }
 $('toggle-rail').onclick = () => setRailCollapsed(!railCollapsed);
 $('detail-back').onclick = () => showDetail(false);
-$('detail-open').onclick = () => showDetail(true);
 
 function renderCurrency() {
   const isWon = currency === 'KRW';
   $('currency-usd').setAttribute('aria-pressed', String(!isWon));
   $('currency-krw').setAttribute('aria-pressed', String(isWon));
-  $('fx-label').hidden = !isWon;
   $('fx-status').hidden = !isWon || validRate(exchangeRate);
   $('display-basis').textContent =
-    isWon && validRate(exchangeRate) ? '참고 환율로 원화 환산' : 'USD 기준';
-  if (state) render(state);
+    isWon && validRate(exchangeRate) ? '토스 참고 환율로 원화 환산' : 'USD 기준';
 }
 function selectCurrency(value) {
   currency = value;
   localStorage.setItem('display-currency', currency);
-  renderCurrency();
-  if (currency === 'KRW' && !validRate(exchangeRate)) $('fx-rate').focus();
+  if (state) render(state);
+  else renderCurrency();
 }
 $('currency-usd').onclick = () => selectCurrency('USD');
 $('currency-krw').onclick = () => selectCurrency('KRW');
-$('fx-rate').value = validRate(exchangeRate) ? exchangeRate : '';
-$('fx-rate').oninput = (event) => {
-  exchangeRate = event.target.valueAsNumber;
-  if (validRate(exchangeRate)) localStorage.setItem('display-exchange-rate', String(exchangeRate));
-  else localStorage.removeItem('display-exchange-rate');
-  renderCurrency();
-};
 renderCurrency();

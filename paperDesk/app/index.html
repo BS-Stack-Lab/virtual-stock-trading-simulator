@@ -14,19 +14,26 @@
   <body>
     <header>
       <div class="brand">
-        <svg viewBox="0 0 36 36" width="34">
-          <rect width="36" height="36" rx="10" fill="#3182f6" />
-          <path d="M8 25V15l5-3v13zm8-5V10l5-3v13zm8 5V13l5-3v15z" fill="white" /></svg
-        >PaperDesk
+        <img src="assets/paperdesk-logo.png" alt="PISTA" width="114" height="24" />
       </div>
-      <span class="label">미국 주식 연습장 · 가상 계좌</span>
+      <nav class="app-nav" aria-label="화면">
+        <button id="workspace-tab" aria-pressed="true">홈</button>
+        <button id="accounts-tab" aria-haspopup="dialog">내 계좌</button>
+        <button id="preferences" aria-haspopup="dialog">설정</button>
+      </nav>
       <button id="toss-live">토스 API 연결</button>
       <div id="market-clocks"><span id="clock"></span><span id="korea-clock"></span></div>
       <span id="mode"></span>
-      <nav class="app-nav" aria-label="화면">
-        <button id="workspace-tab" aria-pressed="true">투자 화면</button>
-        <button id="my-page" aria-pressed="false">마이페이지</button>
-      </nav>
+      <label id="filter"
+        ><svg viewBox="0 0 24 24">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" /></svg
+        ><input
+          id="search"
+          placeholder="미국 전체 종목 검색"
+          type="search"
+          aria-label="미국 전체 종목 검색"
+      /></label>
       <div id="currency-display">
         <button type="button" id="currency-usd" aria-label="달러로 표시" aria-pressed="true">
           $
@@ -34,20 +41,8 @@
         <button type="button" id="currency-krw" aria-label="원으로 표시" aria-pressed="false">
           원
         </button>
-        <label id="fx-label" hidden
-          >₩ / $
-          <input
-            id="fx-rate"
-            aria-label="참고 환율, 1달러당 원"
-            type="number"
-            min="0.01"
-            max="100000"
-            step="0.01"
-            placeholder="환율"
-            title="원화 표시용 참고 환율"
-        /></label>
       </div>
-      <small id="fx-status" role="status" hidden>참고 환율을 입력하면 원화로 표시됩니다.</small>
+      <small id="fx-status" role="status" hidden>토스 환율 대기 · USD 표시</small>
       <button id="settings">
         <svg viewBox="0 0 24 24">
           <path
@@ -74,17 +69,9 @@
         <h3>내 보유 수량</h3>
         <p id="detail-holdings"></p>
       </section>
-      <section id="metrics">
-        <div>
-          <small
-            ><svg viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 12 3v9zM16 3q4 1 5 5h-5z" /></svg>총
-            평가자산</small
-          ><strong id="total"></strong><span id="return"></span>
-        </div>
-        <div><small>주문 가능 금액</small><strong id="cash"></strong></div>
-        <div><small>평가손익</small><strong id="unrealized"></strong></div>
-        <div><small>실현손익</small><strong id="realized"></strong></div>
-        <button id="info" title="연습 규칙 보기">?</button>
+      <section id="market-overview" aria-labelledby="overview-title">
+        <h2 id="overview-title">시장 지표</h2>
+        <div id="market-indicators"></div>
       </section>
       <section id="watch">
         <div class="catalog-title">
@@ -94,29 +81,16 @@
             ><button aria-pressed="false">관심</button>
           </div>
         </div>
-        <label id="filter"
-          ><svg viewBox="0 0 24 24">
-            <circle cx="10" cy="10" r="7" />
-            <path d="m15 15 6 6" /></svg
-          ><input
-            id="search"
-            placeholder="미국 전체 종목 검색"
-            type="search"
-            aria-label="미국 전체 종목 검색"
-        /></label>
         <div id="catalog-columns">
-          <span>종목 · 거래소</span><span>최근 가격</span><span>등락률</span>
-          <span>분봉 거래량</span>
+          <span>종목 · 거래소</span><span>현재가</span><span>등락률</span> <span>일 거래대금</span
+          ><span>시가총액</span><span>거래량</span><span>토스증권 거래 비율</span><span>산업</span
+          ><span>AI 요약</span>
         </div>
         <div id="results" hidden></div>
-        <div id="catalog-pagination" hidden>
-          <button id="prev-page">이전</button><span id="page-index"></span
-          ><button id="next-page">다음</button>
-        </div>
         <div id="stocks"></div>
         <div class="empty" id="noResults" hidden>일치하는 종목이 없어요</div>
       </section>
-      <section id="market">
+      <section id="market" hidden>
         <div class="row">
           <div id="badge"></div>
           <div>
@@ -128,7 +102,6 @@
           </div>
           <div class="right"><strong id="price"></strong><b id="change"></b></div>
         </div>
-        <button id="detail-open" type="button">종목 상세</button>
         <nav class="row">
           <div id="interval" class="switch">
             <button class="active">1분</button><button>5분</button><button>15분</button>
@@ -176,10 +149,10 @@
           >
             <span aria-hidden="true">»</span>
           </button>
-          <button type="button" data-panel="invest" aria-pressed="true">
+          <button type="button" data-panel="invest" aria-pressed="false">
             <span aria-hidden="true">▥</span>내 투자
           </button>
-          <button type="button" data-panel="watch" aria-pressed="false">
+          <button type="button" data-panel="watch" aria-pressed="true">
             <span aria-hidden="true">♥</span>관심
           </button>
           <button type="button" data-panel="recent" aria-pressed="false">
@@ -264,8 +237,9 @@
         </section>
       </aside>
     </main>
-    <section id="my-page-dialog" aria-labelledby="profile-title" hidden>
-      <h2 id="profile-title">마이페이지</h2>
+    <dialog id="my-page-dialog" aria-labelledby="profile-title">
+      <button class="close" aria-label="닫기">×</button>
+      <h2 id="profile-title">설정</h2>
       <div class="profile-card">
         <h3>토스증권 연결</h3>
         <p id="saved-connection" role="status"></p>
@@ -278,7 +252,27 @@
         <button id="update-check" class="primary">업데이트 확인</button>
         <button id="update-install" class="primary" hidden>업데이트 설치</button>
       </div>
-    </section>
+    </dialog>
+    <dialog id="accounts-dialog" aria-labelledby="accounts-title">
+      <button class="close" aria-label="닫기">×</button>
+      <h2 id="accounts-title">내 계좌</h2>
+      <p id="account-mode"></p>
+      <section id="metrics">
+        <div>
+          <small
+            ><svg viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 12 3v9zM16 3q4 1 5 5h-5z" /></svg>총
+            평가자산</small
+          ><strong id="total"></strong><span id="return"></span>
+        </div>
+        <div><small>주문 가능 금액</small><strong id="cash"></strong></div>
+        <div><small>평가손익</small><strong id="unrealized"></strong></div>
+        <div><small>실현손익</small><strong id="realized"></strong></div>
+        <button id="info" title="연습 규칙 보기">?</button>
+      </section>
+
+      <div id="account-controls-slot"></div>
+      <ul id="account-balances"></ul>
+    </dialog>
     <dialog id="toss-login">
       <button class="close" aria-label="닫기">×</button>
       <h2>토스증권 API 연결</h2>
