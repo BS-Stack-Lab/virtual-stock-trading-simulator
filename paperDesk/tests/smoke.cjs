@@ -148,6 +148,8 @@ async function run() {
               ],
             },
           });
+        if (target.pathname === '/api/v1/sectors/10/etfs')
+          return Response.json({ result: { etfs: [{ symbol: 'SOXL' }, { symbol: 'SOXS' }] } });
         if (target.pathname === '/api/v1/market-indicators/prices')
           return Response.json({
             result: [
@@ -216,6 +218,8 @@ async function run() {
                 ? [
                     { symbol: 'AAAP', name: '토스 테스트 펀드' },
                     { symbol: 'AAPL', name: '애플' },
+                    { symbol: 'SOXL', name: 'SOXL' },
+                    { symbol: 'SOXS', name: 'SOXS' },
                     ...Array.from({ length: 400 }, (_, i) => ({
                       symbol: 'ZZQ' + i,
                       name: '토스 전용 종목 ' + i,
@@ -297,6 +301,13 @@ async function run() {
     );
     assert.equal(await page.locator('[data-ticker="ZZQ0"] > span').nth(3).innerText(), '123,456원');
     assert.equal(await page.locator('[data-ticker="ZZQ0"] > span').nth(5).innerText(), '123');
+    for (const symbol of ['SOXL', 'SOXS']) {
+      const industry = page.locator('[data-ticker="' + symbol + '"] > span').nth(6);
+      await industry
+        .getByText('금융', { exact: true })
+        .or(industry.filter({ hasText: '금융' }))
+        .waitFor();
+    }
     const rankedCells = page.locator('[data-ticker="AAAP"] > span');
     assert.equal(await rankedCells.nth(2).innerText(), '+1.25%');
     assert.equal(await rankedCells.nth(3).innerText(), '33,750,000원');
@@ -367,6 +378,7 @@ async function run() {
                 '/api/v1/stocks/all',
                 '/api/v1/sectors',
                 '/api/v1/sectors/10/stocks',
+                '/api/v1/sectors/10/etfs',
                 '/api/v1/exchange-rate',
                 '/api/v1/rankings',
                 '/api/v1/market-indicators/prices',
