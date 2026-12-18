@@ -1,3 +1,4 @@
+const { indicatorSymbols, indexSymbols } = require('./marketOverview.cjs');
 const MINUTE = 60000;
 const OPEN = Date.parse('2026-12-14T14:30:00Z');
 const CLOSE = OPEN + 390 * MINUTE;
@@ -46,7 +47,10 @@ function createClient(
   const pending = new Map();
   async function request(path, options) {
     const endpoint = path.split('?')[0];
-    const group = endpoint.startsWith('/api/v1/sectors') ? 'sectors' : endpoint;
+    let group = endpoint;
+    if (endpoint.startsWith('/api/v1/sectors')) group = 'sectors';
+    if (endpoint.startsWith('/api/v1/market-indicators/'))
+      group = endpoint.endsWith('/candles') ? 'indicator-chart' : 'indicators';
     if (now() < (retryAt.get(group) ?? 0)) throw Error('RATE_LIMITED');
     const response = await transport(path, options);
     if (response.status === 429 || response.headers?.get('X-RateLimit-Remaining') === '0') {
@@ -138,7 +142,15 @@ function createClient(
     sectors: () => read('/api/v1/sectors'),
     sectorStocks: (id) =>
       read('/api/v1/sectors/' + encodeURIComponent(id) + '/stocks', { marketCountry: 'US' }),
-    indicators: () => read('/api/v1/market-indicators/prices', { symbols: 'KOSPI,KOSDAQ' }),
+    indicators: () =>
+      read('/api/v1/market-indicators/prices', { symbols: indicatorSymbols.join(',') }),
+    indicatorCandles: (symbol) =>
+      read('/api/v1/market-indicators/' + symbol + '/candles', { interval: '1d', count: '24' }),
+    indicatorInvestors: (symbol) =>
+      read('/api/v1/market-indicators/' + symbol + '/investor-trading', {
+        interval: '1d',
+        count: '1',
+      }),
     rankings: () =>
       read('/api/v1/rankings', {
         marketCountry: 'US',
@@ -191,6 +203,21 @@ function fixtureTransport(getReplayTime) {
 function liveTransport(signal, fetcher = fetch) {
   return (path, options) => {
     const url = new URL(path, 'https://openapi.tossinvest.com');
+    const [, , , group, symbol, resource] = url.pathname.split('/');
+    const overviewAllowed =
+      group === 'market-indicators' &&
+      (url.pathname === '/api/v1/market-indicators/prices'
+        ? url.searchParams.size === 1 &&
+          url.searchParams.get('symbols') === indicatorSymbols.join(',')
+        : url.pathname === '/api/v1/market-indicators/' + symbol + '/' + resource &&
+          url.searchParams.size === 2 &&
+          url.searchParams.get('interval') === '1d' &&
+          ((resource === 'candles' &&
+            indicatorSymbols.includes(symbol) &&
+            url.searchParams.get('count') === '24') ||
+            (resource === 'investor-trading' &&
+              indexSymbols.includes(symbol) &&
+              url.searchParams.get('count') === '1')));
     const allowed =
       url.origin === 'https://openapi.tossinvest.com' &&
       ((url.pathname === '/oauth2/token' && !url.search && options.method === 'POST') ||
@@ -206,8 +233,7 @@ function liveTransport(signal, fetcher = fetch) {
             (url.pathname === '/api/v1/sectors' && !url.search) ||
             (/^\/api\/v1\/sectors\/[A-Za-z0-9_-]{1,40}\/stocks$/.test(url.pathname) &&
               url.searchParams.get('marketCountry') === 'US') ||
-            (url.pathname === '/api/v1/market-indicators/prices' &&
-              url.searchParams.get('symbols') === 'KOSPI,KOSDAQ') ||
+            overviewAllowed ||
             (url.pathname === '/api/v1/rankings' &&
               url.searchParams.get('marketCountry') === 'US' &&
               url.searchParams.get('type') === 'MARKET_TRADING_AMOUNT' &&

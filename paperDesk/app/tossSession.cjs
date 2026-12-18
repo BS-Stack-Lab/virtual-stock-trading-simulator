@@ -1,5 +1,6 @@
 const { setTimeout: delay } = require('node:timers/promises');
 const market = require('./tossMarket.cjs');
+const { createMarketOverview } = require('./marketOverview.cjs');
 const orders = require('./tossOrders.cjs');
 const { usSession } = require('./usSession.cjs');
 const FIXTURE_SESSION = { open: market.OPEN, close: market.CLOSE };
@@ -91,7 +92,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
   let quotes = {};
   let sharesOutstanding = {};
   let rankings = {};
-  let indicators = {};
+  const overview = createMarketOverview(publish);
   let industries = {};
   let sectorStats = {};
   let sectorLookup;
@@ -142,7 +143,9 @@ function createSession({ getAccount, commit, selected, active, publish }) {
   let nextFx = 0;
   let listRequest;
   async function refreshList() {
-    if (!live || !client || !active() || listRequest) return;
+    if (!live || !client || !active()) return;
+    overview.refresh(client);
+    if (listRequest) return;
     const source = client;
     const batch = catalogQueue.shift();
     const symbols = batch?.symbols ?? catalogSymbols;
@@ -185,18 +188,6 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     }
     if (now >= nextRankings) {
       nextRankings = now + 60000;
-      tasks.push(
-        source.indicators().then((rows) => {
-          if (source !== client || !Array.isArray(rows)) return;
-          for (const { symbol, lastPrice } of rows) {
-            if (symbol !== 'KOSPI' && symbol !== 'KOSDAQ') continue;
-            const value = Number(lastPrice);
-            if (!Number.isFinite(value) || value <= 0 || indicators[symbol]?.at(-1) === value)
-              continue;
-            indicators[symbol] = [...(indicators[symbol] ?? []).slice(-23), value];
-          }
-        }),
-      );
       tasks.push(
         source.rankings().then((result) => {
           if (source !== client || !Array.isArray(result?.rankings)) return;
@@ -337,7 +328,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       listRequest = undefined;
       quotes = {};
       rankings = {};
-      indicators = {};
+      overview.reset();
       industries = {};
       sectorStats = {};
       sectorLookup = undefined;
@@ -391,7 +382,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         page: currentPage,
         quotes,
         rankings,
-        indicators,
+        overview: overview.snapshot(),
         industries,
         sectorStats,
         sharesOutstanding,

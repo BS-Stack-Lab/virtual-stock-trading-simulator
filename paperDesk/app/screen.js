@@ -244,7 +244,13 @@ function render(next) {
   state = next;
   exchangeRate = state.toss?.exchangeRate;
   renderCurrency();
-  renderIndicators();
+  updateHTML(
+    'market-indicators',
+    window.marketOverviewMarkup(
+      state.toss?.overview,
+      validRate(exchangeRate) ? exchangeRate : null,
+    ),
+  );
   stock = state.stocks.find((s) => s.symbol === state.selected);
   if (reset) {
     $('qty').value = 1;
@@ -329,61 +335,6 @@ function showCatalogStatus(message, retry) {
   $('catalog-message').textContent = message;
   $('catalog-status').hidden = !message;
   $('catalog-retry').hidden = !retry;
-}
-function renderIndicators() {
-  const indicators = state.toss?.indicators;
-  const cards = [
-    ['코스피', indicators?.KOSPI ?? []],
-    ['코스닥', indicators?.KOSDAQ ?? []],
-    ['달러 환율', validRate(exchangeRate) ? [exchangeRate] : []],
-    ['나스닥 100 선물', null],
-    ['나스닥', null],
-    ['S&P 500', null],
-    ['필라델피아 반도체', null],
-    ['VIX', null],
-    ['비트코인', null],
-    ['금', null],
-  ];
-  updateHTML(
-    'market-indicators',
-    cards
-      .map(([name, values]) => {
-        const last = values?.at(-1);
-        let chart = '';
-        if (values?.length > 1) {
-          const minimum = Math.min(...values);
-          const range = Math.max(...values) - minimum || 1;
-          const points = values
-            .map((value, index) =>
-              [(index * 100) / (values.length - 1), 27 - ((value - minimum) * 24) / range].join(
-                ',',
-              ),
-            )
-            .join(' ');
-          const color = last < values[0] ? 'down' : 'up';
-          chart =
-            '<svg viewBox="0 0 100 30" aria-hidden="true" class="' +
-            color +
-            '"><polyline points="' +
-            points +
-            '"/></svg>';
-        }
-        return (
-          '<article><span>' +
-          name +
-          '</span><strong>' +
-          (last === undefined
-            ? values
-              ? '시세 대기'
-              : 'API 미제공'
-            : fmt.format(last) + (name === '달러 환율' ? '원' : '')) +
-          '</strong>' +
-          chart +
-          '</article>'
-        );
-      })
-      .join(''),
-  );
 }
 function updateCatalogPrices() {
   const listed = new Map(state.stocks.map((item) => [item.symbol, item]));
