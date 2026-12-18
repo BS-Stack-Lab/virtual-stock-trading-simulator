@@ -95,6 +95,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
   const overview = createMarketOverview(publish);
   let industries = {};
   let sectorStats = {};
+  let etfDepths = new Map();
   let sectorLookup;
   let nextSectorLookup = 0;
   async function refreshIndustries() {
@@ -103,26 +104,72 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     const load = (async () => {
       const { sectors } = await source.sectors();
       let incomplete = false;
-      for (const { sectorId, name, depth } of sectors) {
-        if (source !== client) return;
-        if (depth !== 0 || !/^[A-Za-z0-9_-]{1,40}$/.test(sectorId) || typeof name !== 'string')
-          continue;
+      const validSectors = sectors.filter(
+        ({ sectorId, name, depth }) =>
+          Number.isInteger(depth) &&
+          depth >= 0 &&
+          depth <= 2 &&
+          /^[A-Za-z0-9_-]{1,40}$/.test(sectorId) &&
+          typeof name === 'string' &&
+          name.trim(),
+      );
+      async function loadMembers(sectorId, kind) {
+        await delay(250, undefined, { ref: false });
+        if (source !== client) return [];
+        const request = () =>
+          kind === 'stocks' ? source.sectorStocks(sectorId) : source.sectorEtfs(sectorId);
         try {
-          const { stocks } = await source.sectorStocks(sectorId);
-          if (source !== client) return;
-          for (const row of stocks) {
-            if (typeof row.symbol !== 'string' || !/^[A-Z0-9.-]+$/.test(row.symbol)) continue;
-            industries[row.symbol] ??= name;
-            const stats = (sectorStats[row.symbol] ??= {});
-            const volume = row.volume == null ? NaN : Number(row.volume);
-            const amount = row.tradingAmount == null ? NaN : Number(row.tradingAmount);
-            if (Number.isFinite(volume) && volume >= 0) stats.volume = volume;
-            if (row.currency === 'KRW' && Number.isFinite(amount) && amount >= 0)
-              stats.amountKrw = amount;
+          let result;
+          try {
+            result = await request();
+          } catch (error) {
+            if (error.message !== 'RATE_LIMITED') throw error;
+            await delay(1250, undefined, { ref: false });
+            if (source !== client) return [];
+            result = await request();
           }
+          if (Array.isArray(result?.[kind])) return result[kind];
         } catch {
           incomplete = true;
+          return [];
         }
+        incomplete = true;
+        return [];
+      }
+      for (const { sectorId, name } of validSectors.filter(({ depth }) => depth === 0)) {
+        if (source !== client) return;
+        const stocks = await loadMembers(sectorId, 'stocks');
+        if (source !== client) return;
+        for (const row of stocks) {
+          if (typeof row.symbol !== 'string' || !/^[A-Z0-9.-]+$/.test(row.symbol)) continue;
+          industries[row.symbol] ??= name;
+          const stats = (sectorStats[row.symbol] ??= {});
+          const volume = row.volume == null ? NaN : Number(row.volume);
+          const amount = row.tradingAmount == null ? NaN : Number(row.tradingAmount);
+          if (Number.isFinite(volume) && volume >= 0) stats.volume = volume;
+          if (row.currency === 'KRW' && Number.isFinite(amount) && amount >= 0)
+            stats.amountKrw = amount;
+        }
+        if (stocks.length) publish();
+      }
+      const etfIndustries = {};
+      for (const { sectorId, name, depth } of validSectors.sort(
+        (a, b) => b.depth - a.depth || a.sectorId.localeCompare(b.sectorId),
+      )) {
+        if (source !== client) return;
+        const etfs = await loadMembers(sectorId, 'etfs');
+        if (source !== client) return;
+        let changed = false;
+        for (const { symbol } of etfs) {
+          if (typeof symbol !== 'string' || !/^[A-Z0-9.-]+$/.test(symbol) || etfIndustries[symbol])
+            continue;
+          etfIndustries[symbol] = name;
+          if ((etfDepths.get(symbol) ?? -1) > depth) continue;
+          etfDepths.set(symbol, depth);
+          industries[symbol] = name;
+          changed = true;
+        }
+        if (changed) publish();
       }
       if (source !== client) return;
       nextSectorLookup = Date.now() + (incomplete ? 900000 : 300000);
@@ -331,6 +378,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       overview.reset();
       industries = {};
       sectorStats = {};
+      etfDepths = new Map();
       sectorLookup = undefined;
       nextSectorLookup = 0;
       sharesOutstanding = {};

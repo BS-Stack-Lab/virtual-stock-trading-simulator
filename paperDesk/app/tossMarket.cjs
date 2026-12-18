@@ -142,6 +142,8 @@ function createClient(
     sectors: () => read('/api/v1/sectors'),
     sectorStocks: (id) =>
       read('/api/v1/sectors/' + encodeURIComponent(id) + '/stocks', { marketCountry: 'US' }),
+    sectorEtfs: (id) =>
+      read('/api/v1/sectors/' + encodeURIComponent(id) + '/etfs', { marketCountry: 'US' }),
     indicators: () =>
       read('/api/v1/market-indicators/prices', { symbols: indicatorSymbols.join(',') }),
     indicatorCandles: (symbol) =>
@@ -231,7 +233,7 @@ function liveTransport(signal, fetcher = fetch) {
               ['NASDAQ', 'NYSE', 'AMEX', 'US_ETC'].includes(url.searchParams.get('market')) &&
               url.searchParams.get('status') === 'ACTIVE') ||
             (url.pathname === '/api/v1/sectors' && !url.search) ||
-            (/^\/api\/v1\/sectors\/[A-Za-z0-9_-]{1,40}\/stocks$/.test(url.pathname) &&
+            (/^\/api\/v1\/sectors\/[A-Za-z0-9_-]{1,40}\/(?:stocks|etfs)$/.test(url.pathname) &&
               url.searchParams.get('marketCountry') === 'US') ||
             overviewAllowed ||
             (url.pathname === '/api/v1/rankings' &&
