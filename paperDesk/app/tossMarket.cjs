@@ -1,4 +1,4 @@
-const { indicatorSymbols, indexSymbols } = require('./marketOverview.cjs');
+const { indicatorSymbols } = require('./marketOverview.cjs');
 const MINUTE = 60000;
 const OPEN = Date.parse('2026-12-14T14:30:00Z');
 const CLOSE = OPEN + 390 * MINUTE;
@@ -160,11 +160,6 @@ function createClient(
       read('/api/v1/market-indicators/prices', { symbols: indicatorSymbols.join(',') }),
     indicatorCandles: (symbol) =>
       read('/api/v1/market-indicators/' + symbol + '/candles', { interval: '1d', count: '24' }),
-    indicatorInvestors: (symbol) =>
-      read('/api/v1/market-indicators/' + symbol + '/investor-trading', {
-        interval: '1d',
-        count: '1',
-      }),
     rankings: () =>
       read('/api/v1/rankings', {
         marketCountry: 'US',
@@ -226,12 +221,9 @@ function liveTransport(signal, fetcher = fetch) {
         : url.pathname === '/api/v1/market-indicators/' + symbol + '/' + resource &&
           url.searchParams.size === 2 &&
           url.searchParams.get('interval') === '1d' &&
-          ((resource === 'candles' &&
-            indicatorSymbols.includes(symbol) &&
-            url.searchParams.get('count') === '24') ||
-            (resource === 'investor-trading' &&
-              indexSymbols.includes(symbol) &&
-              url.searchParams.get('count') === '1')));
+          resource === 'candles' &&
+          indicatorSymbols.includes(symbol) &&
+          url.searchParams.get('count') === '24');
     const allowed =
       url.origin === 'https://openapi.tossinvest.com' &&
       ((url.pathname === '/oauth2/token' && !url.search && options.method === 'POST') ||

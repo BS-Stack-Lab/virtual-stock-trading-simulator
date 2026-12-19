@@ -249,6 +249,7 @@ function render(next) {
     window.marketOverviewMarkup(
       state.toss?.overview,
       validRate(exchangeRate) ? exchangeRate : null,
+      state.toss?.lastExchangeRate,
     ),
   );
   stock = state.stocks.find((s) => s.symbol === state.selected);
