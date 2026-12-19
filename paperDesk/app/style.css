@@ -1746,3 +1746,18 @@ header #filter input {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.market-key-settings form + form {
+  margin-top: 12px;
+}
+.market-key-settings label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.market-key-settings input {
+  width: min(100%, 210px);
+}
+.market-key-settings [role='status']:empty {
+  display: none;
+}

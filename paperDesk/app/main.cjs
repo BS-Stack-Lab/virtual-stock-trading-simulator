@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, net, safeStorage } = require('electron');
 const { join } = require('node:path');
 const fs = require('node:fs');
 const {
@@ -15,7 +15,12 @@ const {
 const { demoHistory, demoTick } = require('./demo.cjs');
 const updates = require('./appUpdate.cjs');
 const { createExternalIndicators } = require('./externalIndicators.cjs');
-const externalIndicators = createExternalIndicators();
+const externalIndicators = createExternalIndicators((url, options) => {
+  const host = new URL(url).hostname;
+  return ['fred.stlouisfed.org', 'api.stlouisfed.org'].includes(host)
+    ? net.fetch(url, options)
+    : fetch(url, options);
+});
 let applyingUpdate = false;
 let installingUpdate = false;
 function hasPendingOrders() {
@@ -523,8 +528,57 @@ function boot() {
     );
     return { items, total: rows.length };
   });
+  const marketKeyStores = new Map(
+    ['fred', 'massive'].map((provider) => [
+      provider,
+      createCredentialStore(
+        join(app.getPath('userData'), provider + '-market-key.enc'),
+        safeStorage,
+      ),
+    ]),
+  );
+  const marketKeyOperations = new Set();
+  async function marketKey({ provider, key, remove } = {}) {
+    const store = marketKeyStores.get(provider);
+    if (!store || marketKeyOperations.has(provider)) return '잠시 후 다시 시도하세요.';
+    marketKeyOperations.add(provider);
+    try {
+      if (remove === true) {
+        store.clear();
+        externalIndicators.setKey(provider, undefined);
+        return null;
+      }
+      const pattern = provider === 'fred' ? /^[a-z0-9]{32}$/ : /^[A-Za-z0-9_-]{1,256}$/;
+      if (typeof key !== 'string' || !pattern.test(key)) return 'API 키 형식을 확인하세요.';
+      const quotes = await externalIndicators.verifyKey(provider, key);
+      await store.remember({ clientId: provider, clientSecret: key }, () => !applyingUpdate);
+      if (applyingUpdate) return '업데이트 후 다시 시도하세요.';
+      externalIndicators.setKey(provider, key, quotes);
+      return null;
+    } catch (error) {
+      if (/^HTTP_(400|401|403)$/.test(error.message))
+        return 'API 키와 데이터 이용 권한을 확인하세요.';
+      if (error.message.startsWith('SECURE_STORAGE'))
+        return '보안 저장소에 저장하지 못했어요. 키체인 요청을 확인하세요.';
+      return '시세를 조회하지 못했어요. 잠시 후 다시 시도하세요.';
+    } finally {
+      marketKeyOperations.delete(provider);
+    }
+  }
+  for (const [provider, store] of marketKeyStores) {
+    if (!store.exists()) continue;
+    marketKeyOperations.add(provider);
+    void store
+      .read()
+      .then((saved) => {
+        if (saved?.clientId === provider) externalIndicators.setKey(provider, saved.clientSecret);
+      })
+      .catch(() => {})
+      .finally(() => marketKeyOperations.delete(provider));
+  }
   const handlers = {
     ...toss.handlers,
+    'market:key': marketKey,
     'market:connect': (input) => connectToss(input),
   };
   for (const [channel, handler] of Object.entries(handlers))

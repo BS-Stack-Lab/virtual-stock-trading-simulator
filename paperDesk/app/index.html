@@ -251,6 +251,23 @@
         <button id="toss-forget" type="button">저장된 연결 삭제</button>
         <button id="demo" type="button" hidden>데모 시세로 돌아가기</button>
       </div>
+      <div class="profile-card market-key-settings">
+        <h3>해외 시장 지표 연결</h3>
+        <form data-market-provider="massive" autocomplete="off">
+          <label for="massive-api-key">Massive API 키</label>
+          <input id="massive-api-key" type="password" maxlength="256" spellcheck="false" />
+          <button class="primary" type="submit">연결</button>
+          <button type="button" data-remove-key>삭제</button>
+          <p role="status"></p>
+        </form>
+        <form data-market-provider="fred" autocomplete="off">
+          <label for="fred-api-key">FRED API 키</label>
+          <input id="fred-api-key" type="password" maxlength="32" spellcheck="false" />
+          <button class="primary" type="submit">연결</button>
+          <button type="button" data-remove-key>삭제</button>
+          <p role="status"></p>
+        </form>
+      </div>
       <div class="profile-card">
         <h3>앱 업데이트</h3>
         <p id="update-status" role="status"></p>
