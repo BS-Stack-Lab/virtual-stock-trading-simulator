@@ -217,6 +217,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       tasks.push(
         source.prices(symbols.map(brokerSymbol)).then((rows) => {
           if (source !== client || epoch !== catalogEpoch) return;
+          if (!Array.isArray(rows)) return;
           const bySymbol = new Map(rows.map((row) => [row.symbol, row]));
           Object.assign(
             quotes,
@@ -226,7 +227,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
                 const units = Math.round(Number(row?.lastPrice) * 10000);
                 return row?.currency === 'USD' && Number.isSafeInteger(units) && units > 0
                   ? [[id, units]]
-                  : [];
+                  : [[id, quotes[id] ?? null]];
               }),
             ),
           );
@@ -395,8 +396,6 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       if (reset) {
         catalogEpoch++;
         catalogQueue = [];
-        quotes = {};
-        sharesOutstanding = {};
       }
       catalogSymbols = symbols;
       if (symbols.length) catalogQueue.push({ symbols });

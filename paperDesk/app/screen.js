@@ -344,8 +344,13 @@ function updateCatalogPrices() {
     const [priceCell, changeCell, amountCell, capCell, volumeCell, industryCell, aiCell] = [
       ...button.children,
     ].slice(1);
-    const latest = state.toss?.quotes?.[button.dataset.ticker] ?? (item && price(item));
-    priceCell.textContent = Number.isFinite(latest) ? money(latest) : '시세 대기';
+    const quote = state.toss?.quotes?.[button.dataset.ticker];
+    const latest = quote ?? (item && price(item));
+    priceCell.textContent = Number.isFinite(latest)
+      ? money(latest)
+      : quote === null
+        ? '시세 미제공'
+        : '시세 대기';
     const brokerSymbol = button.dataset.ticker.replace('/', '.');
     const summary = state.toss?.rankings?.[brokerSymbol];
     const sector = state.toss?.sectorStats?.[brokerSymbol];
@@ -754,24 +759,38 @@ function renderRight() {
   $('toss-restore').disabled = state.tossConnection.restoring;
   $('toss-forget').disabled = !state.tossConnection.remembered;
   if (list.hidden) return;
-  const quotes = state.stocks.filter((item) => item.bars.length || item.book);
-  const order = $('right-sort').value;
-  const movement = (item) => {
+  const sort = $('right-sort');
+  const order = sort.value;
+  const live = state.mode === 'toss';
+  const labels = live
+    ? ['일 거래량', '등락률 높은 순', '등락률 낮은 순']
+    : ['최근 분봉 거래량', '직전 봉 상승률', '직전 봉 하락률'];
+  Array.from(sort.options).forEach((option, index) => {
+    if (option.textContent !== labels[index]) option.textContent = labels[index];
+  });
+  const score = (item) => {
+    if (live) {
+      const summary = state.toss?.rankings?.[item.symbol.replace('/', '.')];
+      const value = order === 'volume' ? summary?.volume : summary?.change;
+      return Number.isFinite(value) ? (order === 'falling' ? -value : value) : null;
+    }
+    if (order === 'volume') return item.bars.at(-1)?.volume ?? null;
     const previous = item.bars.at(-2)?.close;
-    return previous ? (price(item) / previous - 1) * 100 : 0;
+    const latest = price(item);
+    if (!previous || !Number.isFinite(latest)) return null;
+    const change = (latest / previous - 1) * 100;
+    return order === 'rising' ? change : -change;
   };
-  const score = (item) =>
-    order === 'volume'
-      ? (item.bars.at(-1)?.volume ?? 0)
-      : order === 'rising'
-        ? movement(item)
-        : -movement(item);
   const symbols =
     rightPanel === 'watch'
       ? state.watch
       : rightPanel === 'recent'
         ? [...recent].reverse()
-        : quotes.sort((a, b) => score(b) - score(a)).map((item) => item.symbol);
+        : state.stocks
+            .map((item) => ({ symbol: item.symbol, value: score(item) }))
+            .filter(({ value }) => Number.isFinite(value))
+            .sort((a, b) => b.value - a.value)
+            .map(({ symbol }) => symbol);
   const rows = symbols.map((symbol) => {
     const item = state.stocks.find((stock) => stock.symbol === symbol);
     const button = document.createElement('button');

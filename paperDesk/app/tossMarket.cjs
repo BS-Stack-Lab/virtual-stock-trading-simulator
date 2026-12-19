@@ -62,8 +62,12 @@ function createClient(
     }
     if (response.status === 429) throw Error('RATE_LIMITED');
     if (response.status === 401 || response.status === 403) {
-      expires = 0;
-      throw Error('AUTH_FAILED');
+      if (options.headers?.Authorization === 'Bearer ' + token) expires = 0;
+      throw Error(
+        response.status === 401 && options.headers?.Authorization
+          ? 'TOKEN_REJECTED'
+          : 'AUTH_FAILED',
+      );
     }
     if (!response.ok) throw Error('DATA_UNAVAILABLE');
     return response.json();
@@ -103,11 +107,7 @@ function createClient(
       pending.set(
         key,
         (async () => {
-          await authenticate();
-          const { result } = await request(key, {
-            method: 'GET',
-            headers: { Authorization: 'Bearer ' + token },
-          });
+          const result = await read(key);
           const bars = parseCandles(result);
           const cursor = result.nextBefore;
           const nextBefore =
@@ -128,13 +128,25 @@ function createClient(
     return pending.get(key);
   }
   async function read(path, values) {
-    await authenticate();
     const query = new URLSearchParams(values).toString();
-    const { result } = await request(query ? path + '?' + query : path, {
-      method: 'GET',
-      headers: { Authorization: 'Bearer ' + token },
-    });
-    return result;
+    const get = async () => {
+      await authenticate();
+      return request(query ? path + '?' + query : path, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token },
+      });
+    };
+    let response;
+    try {
+      response = await get();
+    } catch (error) {
+      if (error.message !== 'TOKEN_REJECTED') throw error;
+      response = await get().catch((retryError) => {
+        if (retryError.message === 'TOKEN_REJECTED') throw Error('AUTH_FAILED');
+        throw retryError;
+      });
+    }
+    return response.result;
   }
   return {
     authenticate,
