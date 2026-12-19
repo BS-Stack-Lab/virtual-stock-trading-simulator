@@ -74,9 +74,11 @@
           : number.format(value) + unit
         : key === 'NQ' && !external?.futuresConfigured
           ? 'API 키 필요'
-          : quote?.stale
-            ? '시세 미수신'
-            : '시세 대기';
+          : quote?.forbidden
+            ? '접근 거부'
+            : quote?.stale
+              ? '시세 미수신'
+              : '시세 대기';
       const source = sources[key];
       return `<article class="indicator-card${featured ? ' indicator-featured' : ''}">
         <div class="indicator-value">

@@ -677,7 +677,50 @@ $('accounts-tab').onclick = () => {
 };
 $('accounts-dialog').onclose = () =>
   orderControlsParent.querySelector('#side').before(accountControls);
-$('preferences').onclick = () => $('my-page-dialog').showModal();
+const marketKeyForms = document.querySelectorAll('[data-market-provider]');
+$('preferences').onclick = () => {
+  for (const form of marketKeyForms) {
+    const flag = form.dataset.marketProvider === 'fred' ? 'fredConfigured' : 'futuresConfigured';
+    form.querySelector('p').textContent = state?.externalIndicators?.[flag] ? '연결 설정됨' : '';
+  }
+  $('my-page-dialog').showModal();
+};
+$('my-page-dialog').addEventListener('close', () => {
+  for (const form of marketKeyForms) form.reset();
+});
+for (const form of marketKeyForms) {
+  const input = form.querySelector('input');
+  const status = form.querySelector('p');
+  const buttons = form.querySelectorAll('button');
+  async function updateMarketKey(remove) {
+    const key = input.value.trim();
+    form.reset();
+    for (const button of buttons) button.disabled = true;
+    status.textContent = remove ? '삭제 중' : '연결 확인 중';
+    try {
+      const result = await window.desk.marketKey({
+        provider: form.dataset.marketProvider,
+        key,
+        remove,
+      });
+      status.textContent =
+        result === null
+          ? remove
+            ? '삭제됨'
+            : '연결됨'
+          : typeof result === 'string'
+            ? result
+            : '처리하지 못했어요.';
+    } finally {
+      for (const button of buttons) button.disabled = false;
+    }
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    void updateMarketKey(false);
+  };
+  form.querySelector('[data-remove-key]').onclick = () => void updateMarketKey(true);
+}
 $('workspace-tab').onclick = () => {
   if (detailOpen) showDetail(false);
 };
