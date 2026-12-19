@@ -3,20 +3,27 @@
     minimumFractionDigits: 2,
     maximumFractionDigits: 3,
   });
-  const cards = [
-    ['KOSPI', '코스피', ''],
-    ['KOSDAQ', '코스닥', ''],
-    ['FX', '달러 환율', '원'],
-    ...[2, 3, 5, 10, 20, 30].map((year) => [
-      'KR_BOND_' + year + 'Y',
-      '한국 국채 ' + year + '년',
-      '%',
-    ]),
+  const bonds = [2, 3, 5, 10, 20, 30];
+  const columns = [
+    [
+      ['KOSDAQ', '코스닥'],
+      ['FX', '달러 환율', '원'],
+      ['VIXCLS', 'VIX'],
+    ],
+    [
+      ['NQ', '나스닥 100 선물'],
+      ['NASDAQCOM', '나스닥'],
+      ['SP500', 'S&P 500'],
+    ],
+    [
+      ['BTC', '비트코인'],
+      ['XAU', '금'],
+    ],
   ];
-  const unavailable = ['나스닥 100 선물', '나스닥', 'S&P 500', 'VIX', '비트코인', '금'];
 
-  function sparkline(key, values) {
-    if (!values || values.length < 2) return '';
+  function sparkline(key, values, description = '최근 일봉 종가') {
+    if (!values || values.length < 2)
+      return '<span class="indicator-baseline" aria-hidden="true"></span>';
     const minimum = Math.min(...values);
     const range = Math.max(...values) - minimum || 1;
     const points = values
@@ -27,7 +34,9 @@
     const color = values.at(-1) < values[0] ? 'down' : 'up';
     const gradient = 'market-fill-' + key;
     return (
-      '<svg viewBox="0 0 100 30" role="img" aria-label="최근 일봉 종가" class="' +
+      '<svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="' +
+      description +
+      '" class="' +
       color +
       '"><defs><linearGradient id="' +
       gradient +
@@ -37,34 +46,51 @@
       gradient +
       ')" points="0,30 ' +
       points +
-      ' 100,30"/><polyline points="' +
+      ' 100,30"/><polyline vector-effect="non-scaling-stroke" points="' +
       points +
       '"/></svg>'
     );
   }
 
-  window.marketOverviewMarkup = (overview, exchangeRate, lastExchangeRate) => {
-    const available = cards.map(([key, name, unit]) => {
-      const value = key === 'FX' ? (exchangeRate ?? lastExchangeRate) : overview?.prices[key];
-      return (
-        '<article><span>' +
-        name +
-        '</span><strong>' +
-        (Number.isFinite(value) ? number.format(value) + unit : '시세 대기') +
-        '</strong>' +
-        sparkline(key, overview?.history[key]) +
-        (key === 'FX' && exchangeRate == null && Number.isFinite(value)
-          ? '<small>최근 수신 환율</small>'
-          : '') +
-        '</article>'
-      );
-    });
-    return available
-      .concat(
-        unavailable.map(
-          (name) => '<article><span>' + name + '</span><strong>API 미제공</strong></article>',
-        ),
-      )
-      .join('');
+  const sources = {
+    NASDAQCOM: 'FRED · 일별 종가',
+    SP500: 'FRED · 일별 종가',
+    VIXCLS: 'FRED · 일별 종가',
+    NQ: 'Massive · 8시간 지연',
+    BTC: '업비트 · 1분봉',
+    XAU: 'Gold API · USD/트로이온스',
+  };
+  const won = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
+  window.marketOverviewMarkup = (overview, exchangeRate, lastExchangeRate, external) => {
+    function card([key, name, unit = ''], featured = false) {
+      const isFx = key === 'FX';
+      const quote = external?.[key];
+      const value = isFx
+        ? (exchangeRate ?? lastExchangeRate)
+        : (quote?.value ?? overview?.prices[key]);
+      const label = Number.isFinite(value)
+        ? key === 'BTC'
+          ? won.format(value) + '원'
+          : number.format(value) + unit
+        : key === 'NQ' && !external?.futuresConfigured
+          ? 'API 키 필요'
+          : quote?.stale
+            ? '시세 미수신'
+            : '시세 대기';
+      const source = sources[key];
+      return `<article class="indicator-card${featured ? ' indicator-featured' : ''}">
+        <div class="indicator-value">
+          <span>${name}</span><strong${Number.isFinite(value) ? '' : ' class="indicator-unavailable"'}>${label}</strong>
+          ${source ? `<small>${source}${quote?.stale && Number.isFinite(value) ? ' · 최근 수신' : ''}</small>` : ''}
+          ${isFx && exchangeRate == null && Number.isFinite(value) ? '<small>최근 수신 환율</small>' : ''}
+        </div>
+        <div class="indicator-plot">${sparkline(key, quote?.history ?? overview?.history[key], source)}</div>
+      </article>`;
+    }
+    return `<div class="indicator-summary">
+      ${card(['KOSPI', '코스피'], true)}
+      ${columns.map((column) => `<div class="indicator-column">${column.map((item) => card(item)).join('')}</div>`).join('')}
+    </div>
+    <div class="indicator-bonds">${bonds.map((year) => card(['KR_BOND_' + year + 'Y', '한국 국채 ' + year + '년', '%'])).join('')}</div>`;
   };
 })();

@@ -250,6 +250,7 @@ function render(next) {
       state.toss?.overview,
       validRate(exchangeRate) ? exchangeRate : null,
       state.toss?.lastExchangeRate,
+      state.externalIndicators,
     ),
   );
   stock = state.stocks.find((s) => s.symbol === state.selected);
