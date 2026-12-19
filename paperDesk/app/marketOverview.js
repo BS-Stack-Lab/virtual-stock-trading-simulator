@@ -25,7 +25,7 @@
     '금',
   ];
 
-  function sparkline(values) {
+  function sparkline(key, values) {
     if (!values || values.length < 2) return '';
     const minimum = Math.min(...values);
     const range = Math.max(...values) - minimum || 1;
@@ -35,10 +35,19 @@
       )
       .join(' ');
     const color = values.at(-1) < values[0] ? 'down' : 'up';
+    const gradient = 'market-fill-' + key;
     return (
       '<svg viewBox="0 0 100 30" role="img" aria-label="최근 일봉 종가" class="' +
       color +
-      '"><polyline points="' +
+      '"><defs><linearGradient id="' +
+      gradient +
+      '" x2="0%" y2="100%"><stop stop-color="currentColor" stop-opacity=".24"/>' +
+      '<stop offset="100%" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>' +
+      '<polygon stroke="none" fill="url(#' +
+      gradient +
+      ')" points="0,30 ' +
+      points +
+      ' 100,30"/><polyline points="' +
       points +
       '"/></svg>'
     );
@@ -75,7 +84,7 @@
         '</span><strong>' +
         (Number.isFinite(value) ? number.format(value) + unit : '시세 대기') +
         '</strong>' +
-        sparkline(overview?.history[key]) +
+        sparkline(key, overview?.history[key]) +
         investorMarkup(overview?.flows[key]) +
         '</article>'
       );

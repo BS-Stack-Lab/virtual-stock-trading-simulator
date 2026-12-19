@@ -117,3 +117,18 @@ test('토큰 재사용, 429 재시도, 중복 요청과 페이지 경계를 검�
     ),
   );
 });
+
+test('토큰이 폐기된 섹터 조회를 새 토큰으로 한 번 다시 조회한다', async () => {
+  let issued = 0;
+  const authenticated = [];
+  const client = createClient(async (url, options) => {
+    if (url === '/oauth2/token') {
+      return Response.json({ access_token: 'token-' + ++issued, expires_in: 60 });
+    }
+    authenticated.push(options.headers.Authorization);
+    if (authenticated.length === 1) return new Response(null, { status: 401 });
+    return Response.json({ result: { stocks: [{ symbol: 'MSFT' }] } });
+  });
+  assert.deepEqual(await client.sectorStocks('87'), { stocks: [{ symbol: 'MSFT' }] });
+  assert.deepEqual(authenticated, ['Bearer token-1', 'Bearer token-2']);
+});
