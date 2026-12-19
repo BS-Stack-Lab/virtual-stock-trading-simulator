@@ -256,7 +256,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       );
     }
     if (now >= nextFx) {
-      nextFx = now + 60000;
+      nextFx = now + 5000;
       tasks.push(
         source.exchangeRate().then((row) => {
           if (source !== client) return;
@@ -270,7 +270,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             until > Date.now()
           ) {
             fx = { rate, until };
-            nextFx = until;
+            nextFx = Math.max(Date.now() + 3000, until);
           }
         }),
       );
@@ -434,6 +434,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         sectorStats,
         sharesOutstanding,
         exchangeRate: fx?.until > now ? fx.rate : null,
+        lastExchangeRate: fx?.rate ?? null,
       };
     },
     handlers: {

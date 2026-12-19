@@ -3,8 +3,6 @@
     minimumFractionDigits: 2,
     maximumFractionDigits: 3,
   });
-  const amount = new Intl.NumberFormat('ko-KR', { signDisplay: 'exceptZero' });
-  const investors = ['개인', '외국인', '기관', '기타법인'];
   const cards = [
     ['KOSPI', '코스피', ''],
     ['KOSDAQ', '코스닥', ''],
@@ -15,15 +13,7 @@
       '%',
     ]),
   ];
-  const unavailable = [
-    '나스닥 100 선물',
-    '나스닥',
-    'S&P 500',
-    '필라델피아 반도체',
-    'VIX',
-    '비트코인',
-    '금',
-  ];
+  const unavailable = ['나스닥 100 선물', '나스닥', 'S&P 500', 'VIX', '비트코인', '금'];
 
   function sparkline(key, values) {
     if (!values || values.length < 2) return '';
@@ -53,31 +43,9 @@
     );
   }
 
-  function investorMarkup(flow) {
-    if (!flow || !/^\d{4}-\d{2}-\d{2}$/.test(flow.date)) return '';
-    return (
-      '<div class="market-investors"><small>' +
-      flow.date +
-      ' 순매수대금</small><dl>' +
-      investors
-        .map((label, index) => {
-          const value = flow.amounts[index];
-          return (
-            '<dt>' +
-            label +
-            '</dt><dd>' +
-            (Number.isSafeInteger(value) ? amount.format(value) + '원' : '—') +
-            '</dd>'
-          );
-        })
-        .join('') +
-      '</dl></div>'
-    );
-  }
-
-  window.marketOverviewMarkup = (overview, exchangeRate) => {
+  window.marketOverviewMarkup = (overview, exchangeRate, lastExchangeRate) => {
     const available = cards.map(([key, name, unit]) => {
-      const value = key === 'FX' ? exchangeRate : overview?.prices[key];
+      const value = key === 'FX' ? (exchangeRate ?? lastExchangeRate) : overview?.prices[key];
       return (
         '<article><span>' +
         name +
@@ -85,7 +53,9 @@
         (Number.isFinite(value) ? number.format(value) + unit : '시세 대기') +
         '</strong>' +
         sparkline(key, overview?.history[key]) +
-        investorMarkup(overview?.flows[key]) +
+        (key === 'FX' && exchangeRate == null && Number.isFinite(value)
+          ? '<small>최근 수신 환율</small>'
+          : '') +
         '</article>'
       );
     });

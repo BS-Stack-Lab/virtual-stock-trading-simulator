@@ -17,9 +17,6 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용
   await request('/api/v1/market-indicators/KR_BOND_30Y/candles?interval=1d&count=24', {
     method: 'GET',
   });
-  await request('/api/v1/market-indicators/KOSDAQ/investor-trading?interval=1d&count=1', {
-    method: 'GET',
-  });
   for (const [url, method] of [
     ['/api/v1/prices?symbols=AAPL', 'POST'],
     ['/api/v1/exchange-rate?baseCurrency=KRW&quoteCurrency=USD', 'GET'],
@@ -29,7 +26,7 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용
     ['/api/v1/candles?interval=1d', 'GET'],
     ['/api/v1/market-indicators/AAPL/candles?interval=1d&count=24', 'GET'],
     ['/api/v1/market-indicators/KR_BOND_30Y/candles?interval=1m&count=24', 'GET'],
-    ['/api/v1/market-indicators/KR_BOND_30Y/investor-trading?interval=1d&count=1', 'GET'],
+    ['/api/v1/market-indicators/KOSDAQ/investor-trading?interval=1d&count=1', 'GET'],
     ['/api/v1/market-indicators/KOSPI/investor-trading?interval=1d&count=1&extra=1', 'GET'],
   ])
     assert.throws(() => request(url, { method }), /DATA_UNAVAILABLE/);

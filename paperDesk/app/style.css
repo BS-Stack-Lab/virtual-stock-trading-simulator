@@ -1668,20 +1668,3 @@ header #filter input {
   height: 22px;
   margin-top: 2px;
 }
-
-.market-investors {
-  margin-top: 6px;
-  color: var(--dim);
-  font-size: 11px;
-}
-.market-investors dl {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 8px;
-  margin: 4px 0 0;
-}
-.market-investors dd {
-  margin: 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}

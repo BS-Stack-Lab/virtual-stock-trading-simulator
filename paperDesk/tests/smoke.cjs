@@ -173,20 +173,6 @@ async function run() {
               ],
             },
           });
-        if (target.pathname.endsWith('/investor-trading'))
-          return Response.json({
-            result: {
-              records: [
-                {
-                  date: '2026-12-15',
-                  individual: { buyAmount: '1000000', sellAmount: '1250000' },
-                  foreigner: { buyAmount: '750000', sellAmount: '500000' },
-                  institution: null,
-                  otherCorporation: { buyAmount: '400000', sellAmount: '400000' },
-                },
-              ],
-            },
-          });
         if (target.pathname === '/api/v1/rankings')
           return Response.json({
             result: {
@@ -276,6 +262,8 @@ async function run() {
     assert.equal(await page.locator('#fx-rate').count(), 0);
     await click('[data-panel="watch"]');
     assert.match(await text('#market-indicators'), /2,812.45/);
+    assert.doesNotMatch(await text('#market-indicators'), /순매수대금|필라델피아 반도체/);
+    assert.match(await text('#market-indicators'), /1,350.00원/);
     const bond = page.locator('#market-indicators article').filter({ hasText: '한국 국채 30년' });
     await bond.getByRole('img', { name: '최근 일봉 종가' }).waitFor({ state: 'attached' });
     assert.match(await bond.innerText(), /3\.125%/);
@@ -283,14 +271,6 @@ async function run() {
       await page.locator('#market-indicators strong').filter({ hasText: '3.125%' }).count(),
       6,
     );
-    const kospi = page.locator('#market-indicators article').filter({ hasText: /^코스피/ });
-    await kospi.locator('dd').first().waitFor({ state: 'attached' });
-    assert.deepEqual(await kospi.locator('dd').allTextContents(), [
-      '-250,000원',
-      '+250,000원',
-      '—',
-      '0원',
-    ]);
     await page.waitForFunction(
       () =>
         document.querySelector('#results [data-ticker]').children[4].textContent ===
@@ -387,8 +367,6 @@ async function run() {
                   'KOSDAQ',
                   ...[2, 3, 5, 10, 20, 30].map((year) => 'KR_BOND_' + year + 'Y'),
                 ].map((symbol) => '/api/v1/market-indicators/' + symbol + '/candles'),
-                '/api/v1/market-indicators/KOSPI/investor-trading',
-                '/api/v1/market-indicators/KOSDAQ/investor-trading',
               ].includes(endpoint) && method === 'GET'),
       ),
     );

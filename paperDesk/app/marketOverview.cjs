@@ -4,20 +4,10 @@ const indicatorSymbols = [
   ...indexSymbols,
   ...[2, 3, 5, 10, 20, 30].map((year) => 'KR_BOND_' + year + 'Y'),
 ];
-const investorKeys = ['individual', 'foreigner', 'institution', 'otherCorporation'];
-
 function numeric(value) {
   return typeof value === 'number' || (typeof value === 'string' && value.trim())
     ? Number(value)
     : NaN;
-}
-
-function netAmount(pair) {
-  const buy = numeric(pair?.buyAmount);
-  const sell = numeric(pair?.sellAmount);
-  return Number.isSafeInteger(buy) && Number.isSafeInteger(sell) && buy >= 0 && sell >= 0
-    ? buy - sell
-    : null;
 }
 
 function dailyCloses(response) {
@@ -29,21 +19,10 @@ function dailyCloses(response) {
     .map(([, close]) => close);
 }
 
-function investorFlow(response) {
-  if (!Array.isArray(response?.records)) return undefined;
-  const row = response.records[0];
-  if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) return null;
-  return {
-    date: row.date,
-    amounts: investorKeys.map((key) => netAmount(row[key])),
-  };
-}
-
 function createMarketOverview(publish, now = Date.now) {
   let generation = 0;
   let prices = {};
   let history = {};
-  let flows = {};
   let nextPrice = 0;
   let nextDetails = 0;
   function refresh(client) {
@@ -82,23 +61,17 @@ function createMarketOverview(publish, now = Date.now) {
       }
     }
     void refreshHistory();
-    for (const symbol of indexSymbols)
-      void update(client.indicatorInvestors(symbol), (response) => {
-        const flow = investorFlow(response);
-        if (flow !== undefined) flows[symbol] = flow;
-      });
   }
   return {
     refresh,
-    snapshot: () => ({ prices, history, flows }),
+    snapshot: () => ({ prices, history }),
     reset() {
       generation++;
       prices = {};
       history = {};
-      flows = {};
       nextPrice = nextDetails = 0;
     },
   };
 }
 
-module.exports = { createMarketOverview, indicatorSymbols, indexSymbols };
+module.exports = { createMarketOverview, indicatorSymbols };
