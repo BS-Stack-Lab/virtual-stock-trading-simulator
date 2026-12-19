@@ -14,6 +14,8 @@ const {
 } = require('./exchange.cjs');
 const { demoHistory, demoTick } = require('./demo.cjs');
 const updates = require('./appUpdate.cjs');
+const { createExternalIndicators } = require('./externalIndicators.cjs');
+const externalIndicators = createExternalIndicators();
 let applyingUpdate = false;
 let installingUpdate = false;
 function hasPendingOrders() {
@@ -211,6 +213,7 @@ function snapshot() {
             .map(({ id, name, cash }) => ({ id, name, cash })),
         }
       : null,
+    externalIndicators: externalIndicators.snapshot(),
     watch: [...watch],
     selected,
     account,
@@ -545,6 +548,8 @@ function boot() {
       }
     });
   win.loadFile(join(__dirname, 'index.html')).then(restoreToss);
+  externalIndicators.refresh();
+  setInterval(() => externalIndicators.refresh(), 5000);
   setInterval(demo, 1800);
   setInterval(send, 500);
   setInterval(() => {
