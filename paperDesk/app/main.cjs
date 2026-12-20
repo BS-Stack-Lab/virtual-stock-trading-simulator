@@ -318,6 +318,7 @@ async function action(type, payload) {
   return null;
 }
 const { createCredentialStore, valid } = require('./tossCredentials.cjs');
+const { createMarketKeyStore } = require('./marketKeyStore.cjs');
 let credentialStore;
 let loginAttempt;
 let restoreStatus = '';
@@ -531,10 +532,7 @@ function boot() {
   const marketKeyStores = new Map(
     ['fred', 'massive'].map((provider) => [
       provider,
-      createCredentialStore(
-        join(app.getPath('userData'), provider + '-market-key.enc'),
-        safeStorage,
-      ),
+      createMarketKeyStore(app.getPath('userData'), provider),
     ]),
   );
   const marketKeyOperations = new Set();
@@ -544,37 +542,51 @@ function boot() {
     marketKeyOperations.add(provider);
     try {
       if (remove === true) {
-        store.clear();
+        try {
+          store.clear();
+        } catch {
+          return 'PISTA 저장 공간에서 API 키를 삭제하지 못했어요.';
+        }
         externalIndicators.setKey(provider, undefined);
         return null;
       }
-      const pattern = provider === 'fred' ? /^[a-z0-9]{32}$/ : /^[A-Za-z0-9_-]{1,256}$/;
-      if (typeof key !== 'string' || !pattern.test(key)) return 'API 키 형식을 확인하세요.';
+      if (!store.valid(key)) return 'API 키 형식을 확인하세요.';
       const quotes = await externalIndicators.verifyKey(provider, key);
-      await store.remember({ clientId: provider, clientSecret: key }, () => !applyingUpdate);
       if (applyingUpdate) return '업데이트 후 다시 시도하세요.';
+      try {
+        store.save(key);
+      } catch {
+        return 'PISTA 저장 공간에 API 키를 저장하지 못했어요.';
+      }
       externalIndicators.setKey(provider, key, quotes);
       return null;
     } catch (error) {
+      const massiveFailure =
+        /^MASSIVE_(CONTRACTS|BARS)_(HTTP_[1-5][0-9]{2}|EMPTY|UNAVAILABLE)$/.exec(error.message);
+      if (massiveFailure) {
+        const stage = massiveFailure[1] === 'CONTRACTS' ? '선물 계약 조회' : '시간봉 조회';
+        const code = massiveFailure[2];
+        const messages = {
+          HTTP_400: 'Massive가 요청 형식을 거부했어요 (400).',
+          HTTP_401: 'Massive가 API 키 인증을 거부했어요 (401).',
+          HTTP_403:
+            'Massive가 접근을 거부했어요 (403). Futures 이용 권한과 시세 지연 조건을 확인하세요.',
+          HTTP_429: 'Massive 요청 한도에 도달했어요 (429). 잠시 후 다시 시도하세요.',
+          EMPTY: 'Massive에서 조회 결과를 받지 못했어요.',
+          UNAVAILABLE: 'Massive 응답을 받거나 읽지 못했어요.',
+        };
+        return stage + ' 실패. ' + (messages[code] ?? 'Massive 응답 오류 (' + code.slice(5) + ').');
+      }
       if (/^HTTP_(400|401|403)$/.test(error.message))
         return 'API 키와 데이터 이용 권한을 확인하세요.';
-      if (error.message.startsWith('SECURE_STORAGE'))
-        return '보안 저장소에 저장하지 못했어요. 키체인 요청을 확인하세요.';
       return '시세를 조회하지 못했어요. 잠시 후 다시 시도하세요.';
     } finally {
       marketKeyOperations.delete(provider);
     }
   }
   for (const [provider, store] of marketKeyStores) {
-    if (!store.exists()) continue;
-    marketKeyOperations.add(provider);
-    void store
-      .read()
-      .then((saved) => {
-        if (saved?.clientId === provider) externalIndicators.setKey(provider, saved.clientSecret);
-      })
-      .catch(() => {})
-      .finally(() => marketKeyOperations.delete(provider));
+    const saved = store.read();
+    if (saved) externalIndicators.setKey(provider, saved);
   }
   const handlers = {
     ...toss.handlers,
