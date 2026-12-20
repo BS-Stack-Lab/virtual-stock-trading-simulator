@@ -70,6 +70,14 @@ function createExternalIndicators(fetchData = fetch, massiveKey = process.env.MA
     goldTimestamp = updatedAt;
     return series([...history, price], price);
   }
+  async function massiveJson(url, headers, stage) {
+    try {
+      return await (await request(url, headers)).json();
+    } catch (error) {
+      const code = /^HTTP_[1-5][0-9]{2}$/.test(error.message) ? error.message : 'UNAVAILABLE';
+      throw Error('MASSIVE_' + stage + '_' + code, { cause: error });
+    }
+  }
   async function futures(now, token = massiveKey) {
     const headers = { Authorization: 'Bearer ' + token };
     const asOf = now - 8 * 3600000;
@@ -78,28 +86,26 @@ function createExternalIndicators(fetchData = fetch, massiveKey = process.env.MA
       product_code: 'NQ',
       active: 'true',
       type: 'single',
-      'last_trade_date.gt': date(asOf),
+      'last_trade_date.gte': date(asOf),
       sort: 'last_trade_date.asc',
       limit: '1',
     });
-    const contracts = await (await request(MASSIVE + '/contracts?' + query, headers)).json();
+    const contracts = await massiveJson(MASSIVE + '/contracts?' + query, headers, 'CONTRACTS');
     const ticker = contracts.results?.[0]?.ticker;
-    if (!/^NQ[FGHJKMNQUVXZ][0-9]{1,4}$/.test(ticker ?? '')) throw Error('INDICATOR_EMPTY');
+    if (!/^NQ[FGHJKMNQUVXZ][0-9]{1,4}$/.test(ticker ?? '')) throw Error('MASSIVE_CONTRACTS_EMPTY');
     const barsQuery = new URLSearchParams({
       resolution: '1hour',
-      'window_start.lt': String(BigInt(asOf) * 1000000n),
+      'window_start.lte': String(BigInt(asOf - 3600000) * 1000000n),
       sort: 'window_start.desc',
       limit: '24',
     });
-    const bars = await (
-      await request(MASSIVE + '/aggs/' + ticker + '?' + barsQuery, headers)
-    ).json();
-    return series(
-      (bars.results ?? [])
-        .reverse()
-        .map((row) => row.close)
-        .filter(positive),
-    );
+    const bars = await massiveJson(MASSIVE + '/aggs/' + ticker + '?' + barsQuery, headers, 'BARS');
+    const history = (bars.results ?? [])
+      .reverse()
+      .map((row) => row.close)
+      .filter(positive);
+    if (!history.length) throw Error('MASSIVE_BARS_EMPTY');
+    return series(history);
   }
   function refresh(now = Date.now()) {
     const schedule = (key, interval, load, provider) => {
@@ -114,11 +120,9 @@ function createExternalIndicators(fetchData = fetch, massiveKey = process.env.MA
         })
         .catch((error) => {
           if (revision !== revisions[provider]) return;
-          values[key] = { ...values[key], stale: true, forbidden: error.message === 'HTTP_403' };
-          next.set(
-            key,
-            Date.now() + (error.message === 'HTTP_403' ? interval : Math.min(interval, 60000)),
-          );
+          const forbidden = error.message.endsWith('HTTP_403');
+          values[key] = { ...values[key], stale: true, forbidden };
+          next.set(key, Date.now() + (forbidden ? interval : Math.min(interval, 60000)));
         });
     };
     for (const key of FRED_SERIES) schedule(key, 15 * 60000, () => fred(key, now), 'fred');

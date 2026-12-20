@@ -44,3 +44,24 @@ test('Massive 연결 검증은 NQ 근월물 봉을 조회하고 키를 화면 �
   client.setKey('massive', undefined);
   assert.equal(client.snapshot().NQ, undefined);
 });
+
+test('Massive 연결 오류는 계약 조회와 시간봉 조회 단계를 구분한다', async () => {
+  const cases = [
+    { contracts: 401, bars: 200, error: 'MASSIVE_CONTRACTS_HTTP_401' },
+    { contracts: 200, bars: 403, error: 'MASSIVE_BARS_HTTP_403' },
+    { contracts: 200, bars: 200, error: 'MASSIVE_BARS_EMPTY' },
+  ];
+  for (const { contracts, bars, error } of cases) {
+    const client = createExternalIndicators(async (url) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith('/contracts')) {
+        return Response.json({ results: [{ ticker: 'NQH7' }] }, { status: contracts });
+      }
+      const time = BigInt(target.searchParams.get('window_start.lte'));
+      assert.ok(time <= BigInt(Date.now() - 9 * 3600000) * 1000000n);
+      return Response.json({ results: [] }, { status: bars });
+    }, '');
+    await assert.rejects(client.verifyKey('massive', 'example-key'), { message: error });
+    assert.equal(client.snapshot().futuresConfigured, false);
+  }
+});
