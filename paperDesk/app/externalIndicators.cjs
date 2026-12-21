@@ -81,18 +81,33 @@ function createExternalIndicators(fetchData = fetch, massiveKey = process.env.MA
   async function futures(now, token = massiveKey) {
     const headers = { Authorization: 'Bearer ' + token };
     const asOf = now - 8 * 3600000;
-    const query = new URLSearchParams({
-      date: date(asOf),
-      product_code: 'NQ',
-      active: 'true',
-      type: 'single',
-      'last_trade_date.gte': date(asOf),
-      sort: 'last_trade_date.asc',
-      limit: '1',
-    });
-    const contracts = await massiveJson(MASSIVE + '/contracts?' + query, headers, 'CONTRACTS');
-    const ticker = contracts.results?.[0]?.ticker;
-    if (!/^NQ[FGHJKMNQUVXZ][0-9]{1,4}$/.test(ticker ?? '')) throw Error('MASSIVE_CONTRACTS_EMPTY');
+    const contractDate = date(asOf);
+    async function nearestContract(lookupDate) {
+      const query = new URLSearchParams({
+        date: lookupDate,
+        product_code: 'NQ',
+        active: 'true',
+        type: 'single',
+        sort: 'ticker.asc',
+        limit: '100',
+      });
+      const { results } = await massiveJson(MASSIVE + '/contracts?' + query, headers, 'CONTRACTS');
+      return (results ?? [])
+        .filter(
+          ({ ticker, last_trade_date }) =>
+            /^NQ[FGHJKMNQUVXZ][0-9]{1,4}$/.test(ticker ?? '') &&
+            /^\d{4}-\d{2}-\d{2}$/.test(last_trade_date ?? '') &&
+            last_trade_date >= contractDate,
+        )
+        .sort((a, b) => a.last_trade_date.localeCompare(b.last_trade_date))[0]?.ticker;
+    }
+
+    let ticker = await nearestContract(contractDate);
+    const weekday = new Date(asOf).getUTCDay();
+    if (!ticker && (weekday === 0 || weekday === 6)) {
+      ticker = await nearestContract(date(asOf - (weekday === 0 ? 2 : 1) * DAY));
+    }
+    if (!ticker) throw Error('MASSIVE_CONTRACTS_EMPTY');
     const barsQuery = new URLSearchParams({
       resolution: '1hour',
       'window_start.lte': String(BigInt(asOf - 3600000) * 1000000n),

@@ -31,7 +31,23 @@ test('Massive 연결 검증은 NQ 근월물 봉을 조회하고 키를 화면 �
     assert.equal(options.headers.Authorization, 'Bearer ' + key);
     if (target.pathname.endsWith('/contracts')) {
       assert.equal(target.searchParams.get('product_code'), 'NQ');
-      return Response.json({ results: [{ ticker: 'NQH7' }] });
+      assert.deepEqual([...target.searchParams.keys()].sort(), [
+        'active',
+        'date',
+        'limit',
+        'product_code',
+        'sort',
+        'type',
+      ]);
+      assert.equal(target.searchParams.get('sort'), 'ticker.asc');
+      return Response.json({
+        results: [
+          { ticker: 'NQU7', last_trade_date: '9999-09-17' },
+          { ticker: 'NQZ6', last_trade_date: '2000-12-15' },
+          { ticker: 'ESF7', last_trade_date: '9998-01-01' },
+          { ticker: 'NQH7', last_trade_date: '9999-03-19' },
+        ],
+      });
     }
     assert.equal(target.pathname, '/futures/v1/aggs/NQH7');
     return Response.json({ results: [{ close: 24800 }, { close: 24790 }] });
@@ -55,7 +71,10 @@ test('Massive 연결 오류는 계약 조회와 시간봉 조회 단계를 구�
     const client = createExternalIndicators(async (url) => {
       const target = new URL(url);
       if (target.pathname.endsWith('/contracts')) {
-        return Response.json({ results: [{ ticker: 'NQH7' }] }, { status: contracts });
+        return Response.json(
+          { results: [{ ticker: 'NQH7', last_trade_date: '9999-03-19' }] },
+          { status: contracts },
+        );
       }
       const time = BigInt(target.searchParams.get('window_start.lte'));
       assert.ok(time <= BigInt(Date.now() - 9 * 3600000) * 1000000n);
@@ -64,4 +83,38 @@ test('Massive 연결 오류는 계약 조회와 시간봉 조회 단계를 구�
     await assert.rejects(client.verifyKey('massive', 'example-key'), { message: error });
     assert.equal(client.snapshot().futuresConfigured, false);
   }
+});
+
+test('Massive는 빈 주말 계약 목록만 금요일로 재조회한다', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-20T08:30:00Z'));
+  const dates = [];
+  const client = createExternalIndicators(async (url) => {
+    const target = new URL(url);
+    if (!target.pathname.endsWith('/contracts')) {
+      assert.equal(target.pathname, '/futures/v1/aggs/NQH7');
+      return Response.json({ results: [{ close: 24800 }] });
+    }
+    dates.push(target.searchParams.get('date'));
+    return Response.json({
+      results:
+        dates.length === 1
+          ? []
+          : [
+              { ticker: 'NQZ6', last_trade_date: '2026-12-18' },
+              { ticker: 'NQH7', last_trade_date: '2027-03-19' },
+            ],
+    });
+  }, '');
+  assert.equal((await client.verifyKey('massive', 'example-key')).NQ.value, 24800);
+  assert.deepEqual(dates, ['2026-12-20', '2026-12-18']);
+
+  let requests = 0;
+  const rejected = createExternalIndicators(async () => {
+    requests++;
+    return new Response(null, { status: 400 });
+  }, '');
+  await assert.rejects(rejected.verifyKey('massive', 'example-key'), {
+    message: 'MASSIVE_CONTRACTS_HTTP_400',
+  });
+  assert.equal(requests, 1);
 });
