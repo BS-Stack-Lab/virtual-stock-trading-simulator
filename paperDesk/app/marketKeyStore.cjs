@@ -1,6 +1,21 @@
 const fs = require('node:fs');
 const { join } = require('node:path');
 
+function writePrivateJson(directory, file, value) {
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const staging = fs.mkdtempSync(join(directory, '.save-'));
+  try {
+    const temporary = join(staging, 'key');
+    fs.writeFileSync(temporary, JSON.stringify(value), {
+      mode: 0o600,
+      flush: true,
+    });
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 function createMarketKeyStore(userData, provider) {
   const directory = join(userData, 'market-keys');
   const file = join(directory, provider + '.json');
@@ -23,18 +38,7 @@ function createMarketKeyStore(userData, provider) {
     },
     save(key) {
       if (!valid(key)) throw Error('MARKET_KEY_INVALID');
-      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const staging = fs.mkdtempSync(join(directory, '.save-'));
-      try {
-        const temporary = join(staging, 'key');
-        fs.writeFileSync(temporary, JSON.stringify({ version: 1, key }), {
-          mode: 0o600,
-          flush: true,
-        });
-        fs.renameSync(temporary, file);
-      } finally {
-        fs.rmSync(staging, { recursive: true, force: true });
-      }
+      writePrivateJson(directory, file, { version: 1, key });
     },
     clear() {
       for (const candidate of [legacy, legacy + '.tmp', file])
@@ -43,4 +47,4 @@ function createMarketKeyStore(userData, provider) {
   };
 }
 
-module.exports = { createMarketKeyStore };
+module.exports = { createMarketKeyStore, writePrivateJson };

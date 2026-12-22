@@ -4,7 +4,10 @@ const fs = require('node:fs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
-const { createCredentialStore } = require('../app/tossCredentials.cjs');
+const {
+  createCredentialStore,
+  createLocalTossCredentialStore,
+} = require('../app/tossCredentials.cjs');
 test('연결 키는 계좌 파일과 분리해 암호화하고 재시작 후 복호화할 수 있다', async () => {
   const directory = fs.mkdtempSync(join(tmpdir(), 'paperdesk-vault-'));
   const path = join(directory, 'toss-connection.enc');
@@ -60,4 +63,32 @@ test('보안 저장소 응답 시간 초과 후에도 저장된 키로 다시 �
   await assert.rejects(store.read(), /SECURE_STORAGE_TIMEOUT/);
   assert.deepEqual(fs.readFileSync(path), bytes);
   assert.deepEqual(await store.read(), credentials);
+});
+
+test('macOS 토스 키는 OS 사용자별 앱 데이터에서 키체인 없이 복원된다', async (t) => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'paperdesk-local-key-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const firstUser = join(directory, 'user-a');
+  const otherUser = join(directory, 'user-b');
+  fs.mkdirSync(firstUser);
+  const legacy = join(firstUser, 'toss-connection.enc');
+  fs.writeFileSync(legacy, 'encrypted fixture');
+  const store = createLocalTossCredentialStore(firstUser);
+  const credentials = { clientId: 'test-id', clientSecret: 'fixture-secret' };
+  assert.equal(store.needsReentry(), true);
+  assert.equal(await store.read(), null);
+  assert.equal(await store.remember(credentials, () => false), false);
+  assert.equal(store.exists(), false);
+  assert.equal(await store.remember(credentials, () => true), true);
+  const restarted = createLocalTossCredentialStore(firstUser);
+  assert.deepEqual(await restarted.read(), credentials);
+  assert.equal(restarted.needsReentry(), false);
+  assert.equal(await createLocalTossCredentialStore(otherUser).read(), null);
+  if (process.platform !== 'win32') {
+    const keyFile = join(firstUser, 'market-keys', 'toss.json');
+    assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600);
+  }
+  restarted.clear();
+  assert.equal(await restarted.read(), null);
+  assert.equal(fs.existsSync(legacy), false);
 });
