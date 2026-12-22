@@ -220,6 +220,7 @@ function snapshot() {
       : null,
     externalIndicators: externalIndicators.snapshot(),
     watch: [...watch],
+    rankingFavorites: Object.values(accounts.rankingFavorites ?? {}),
     selected,
     account,
     failed,
@@ -242,6 +243,26 @@ function send() {
   if (win && !win.isDestroyed()) win.webContents.send('state', snapshot());
 }
 async function action(type, payload) {
+  if (type === 'ranking-favorite') {
+    const { market, symbol, name, saved } = payload ?? {};
+    const pattern = market === 'KR' ? /^[A-Z0-9]{6}$/ : /^[A-Z0-9][A-Z0-9.-]{0,19}$/;
+    if (
+      !['KR', 'US'].includes(market) ||
+      typeof symbol !== 'string' ||
+      !pattern.test(symbol) ||
+      typeof saved !== 'boolean' ||
+      failed
+    )
+      return '관심 종목을 저장하지 못했어요.';
+    const next = { ...accounts.rankingFavorites };
+    const key = market + ':' + symbol;
+    if (saved)
+      next[key] = { market, symbol, name: typeof name === 'string' ? name.slice(0, 120) : symbol };
+    else delete next[key];
+    const updated = { ...accounts, rankingFavorites: next };
+    persistAccounts(updated);
+    return null;
+  }
   if (type === 'toss-restore') {
     await restoreToss();
     return null;

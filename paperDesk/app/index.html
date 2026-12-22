@@ -11,6 +11,7 @@
     <script defer src="chart.js"></script>
     <script defer src="marketOverview.js"></script>
     <script defer src="screen.js"></script>
+    <script defer src="ranking.js"></script>
   </head>
   <body>
     <header>
@@ -74,6 +75,86 @@
         <div id="market-indicators"></div>
       </section>
       <section id="watch">
+        <nav class="ranking-tabs" aria-label="종목 화면">
+          <button id="catalog-view" type="button" aria-pressed="true">종목 목록</button>
+          <button id="ranking-view" type="button" aria-pressed="false">시장 순위</button>
+        </nav>
+        <section id="ranking-panel" aria-label="토스 시장 순위" hidden>
+          <form id="ranking-filters">
+            <fieldset class="ranking-group">
+              <legend>시장</legend>
+              <label
+                ><input type="radio" name="marketCountry" value="ALL" checked /><span
+                  >전체</span
+                ></label
+              ><label><input type="radio" name="marketCountry" value="KR" /><span>국내</span></label
+              ><label
+                ><input type="radio" name="marketCountry" value="US" /><span>해외</span></label
+              >
+            </fieldset>
+            <fieldset class="ranking-group">
+              <legend>순위 기준</legend>
+              <label
+                ><input
+                  type="radio"
+                  name="type"
+                  value="TOSS_SECURITIES_TRADING_AMOUNT"
+                  checked
+                /><span>토스증권 거래대금</span></label
+              ><label
+                ><input type="radio" name="type" value="TOSS_SECURITIES_TRADING_VOLUME" /><span
+                  >토스증권 거래량</span
+                ></label
+              ><label
+                ><input type="radio" name="type" value="MARKET_TRADING_AMOUNT" /><span
+                  >거래대금</span
+                ></label
+              ><label
+                ><input type="radio" name="type" value="MARKET_TRADING_VOLUME" /><span
+                  >거래량</span
+                ></label
+              ><label
+                ><input type="radio" name="type" value="TOP_GAINERS" /><span>급상승</span></label
+              ><label
+                ><input type="radio" name="type" value="TOP_LOSERS" /><span>급하락</span></label
+              >
+            </fieldset>
+            <label
+              >기간
+              <select name="duration">
+                <option value="realtime">실시간</option>
+                <option value="1d" selected>1일</option>
+                <option value="1w">1주일</option>
+                <option value="1mo">1개월</option>
+                <option value="3mo">3개월</option>
+                <option value="6mo">6개월</option>
+                <option value="1y">1년</option>
+              </select></label
+            >
+            <label
+              ><input type="checkbox" name="excludeInvestmentCaution" />투자 유의 종목 제외</label
+            >
+            <button type="submit">새로고침</button>
+          </form>
+          <p id="ranking-status" role="status"></p>
+          <div class="ranking-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">관심</th>
+                  <th scope="col">순위</th>
+                  <th scope="col">종목</th>
+                  <th scope="col">현재가</th>
+                  <th scope="col">등락률</th>
+                  <th id="ranking-metric" scope="col">거래대금 순</th>
+                  <th scope="col">시가총액</th>
+                  <th scope="col">산업</th>
+                </tr>
+              </thead>
+              <tbody id="ranking-rows"></tbody>
+            </table>
+          </div>
+        </section>
         <div class="catalog-title">
           <h2>미국 종목 <span id="count"></span></h2>
           <div class="switch" id="catalog-tabs">
@@ -83,7 +164,7 @@
         </div>
         <div id="catalog-columns">
           <span>종목 · 거래소</span><span>현재가</span><span>등락률</span> <span>일 거래대금</span
-          ><span>시가총액</span><span>일 거래량</span><span>산업</span><span>AI 요약</span>
+          ><span>시가총액</span><span>일 거래량</span><span>산업</span>
         </div>
         <div class="empty" id="catalog-status" role="status" hidden>
           <span id="catalog-message"></span>

@@ -105,7 +105,7 @@ async function run() {
     const catalogRow = page.locator('[data-ticker="AAPL"]');
     await catalogRow.hover();
     assert.ok(await catalogRow.evaluate((row) => row.matches(':hover')));
-    assert.equal(await catalogRow.locator(':scope > span').count(), 8);
+    assert.equal(await catalogRow.locator(':scope > span').count(), 7);
     assert.ok(await page.locator('#search').isVisible());
     assert.equal(await text('#name'), '애플');
     await fill('#search', 'BRK.B');
@@ -142,10 +142,13 @@ async function run() {
         if (target.pathname === '/api/v1/sectors/10/stocks')
           return Response.json({
             result: {
-              stocks: [
-                { symbol: 'AAAP' },
-                { symbol: 'ZZQ0', currency: 'KRW', tradingAmount: '123456', volume: '123' },
-              ],
+              stocks:
+                target.searchParams.get('marketCountry') === 'KR'
+                  ? [{ symbol: '005930' }]
+                  : [
+                      { symbol: 'AAAP' },
+                      { symbol: 'ZZQ0', currency: 'KRW', tradingAmount: '123456', volume: '123' },
+                    ],
             },
           });
         if (target.pathname === '/api/v1/sectors/10/etfs')
@@ -173,20 +176,24 @@ async function run() {
               ],
             },
           });
-        if (target.pathname === '/api/v1/rankings')
+        if (target.pathname === '/api/v1/rankings') {
+          const domestic = target.searchParams.get('marketCountry') === 'KR';
           return Response.json({
             result: {
+              rankedAt: '2026-12-15T00:00:00Z',
               rankings: [
                 {
-                  symbol: 'AAAP',
-                  currency: 'USD',
-                  price: { changeRate: '0.0125' },
+                  rank: 1,
+                  symbol: domestic ? '005930' : 'AAAP',
+                  currency: domestic ? 'KRW' : 'USD',
+                  price: { lastPrice: domestic ? '100000' : '25', changeRate: '0.0125' },
                   tradingAmount: '33750000',
                   tradingVolume: '246',
                 },
               ],
             },
           });
+        }
         if (target.pathname === '/api/v1/exchange-rate')
           return Response.json({
             result: {
@@ -295,6 +302,30 @@ async function run() {
     await click('#currency-usd');
     assert.equal(await rankedCells.nth(3).innerText(), '$25,000.00');
     await click('#currency-krw');
+    await click('#ranking-view');
+    await page.waitForSelector('[data-favorite="KR:005930"]');
+    await page.waitForSelector('[data-favorite="US:AAAP"]');
+    await page.locator('[data-industry="KR:005930"]').filter({ hasText: '금융' }).waitFor();
+    await click('[data-favorite="KR:005930"]');
+    await page.waitForSelector('[data-favorite="KR:005930"][aria-pressed="true"]');
+    await page.locator('.ranking-favorite-item').filter({ hasText: '005930' }).waitFor();
+    await click('[data-favorite="KR:005930"]');
+    await page.waitForSelector('[data-favorite="KR:005930"][aria-pressed="false"]');
+    await page
+      .locator('.ranking-favorite-item')
+      .filter({ hasText: '005930' })
+      .waitFor({ state: 'detached' });
+    await click('[data-favorite="KR:005930"]');
+    await page.waitForSelector('[data-favorite="KR:005930"][aria-pressed="true"]');
+    await page.locator('select[name="duration"]').selectOption('1y');
+    await page.waitForSelector('[data-favorite="KR:005930"]');
+    await page.getByText('거래량', { exact: true }).click();
+    assert.equal(await text('#ranking-metric'), '거래량 순');
+    await page.waitForSelector('[data-favorite="KR:005930"]');
+    assert.match(await text('#ranking-rows'), /246주/);
+    await page.screenshot({ path: path.join(profile, 'market-ranking.png'), scale: 'css' });
+    await click('#catalog-view');
+    await page.waitForSelector('#results [data-ticker]');
     await page.screenshot({ path: path.join(profile, 'overview-krw.png'), scale: 'css' });
     assert.match(
       await page.locator('#results [data-ticker]').first().innerText(),
@@ -379,6 +410,7 @@ async function run() {
   const savedBytes = fs.readFileSync(file);
   const saved = JSON.parse(savedBytes);
   assert.equal(saved.kis.cash, legacy.kis.cash);
+  assert.equal(saved.rankingFavorites['KR:005930'].symbol, '005930');
   assert.equal(saved.toss.fills.length, 0);
   assert.equal(saved.tossAccounts[saved.tossSelected.live].cash, 2212500);
   assert.equal(saved.tossAccounts[saved.tossSelected.live].fills[0].source, 'toss-candle-live');
@@ -388,6 +420,8 @@ async function run() {
   try {
     const page = await restart.firstWindow();
     await page.waitForSelector('#results [data-ticker]', { timeout: 5000 });
+    await page.locator('[data-panel="watch"]').click();
+    await page.locator('.ranking-favorite-item').filter({ hasText: '005930' }).waitFor();
     await page.locator('#catalog-tabs button:last-child').click();
     await page.waitForSelector('[id="BRK/B"]');
     assert.match(await page.locator('#records').innerText(), /BRK\/B/);

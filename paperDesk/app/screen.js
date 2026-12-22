@@ -343,7 +343,7 @@ function updateCatalogPrices() {
   for (const button of $('results').querySelectorAll('[data-ticker]')) {
     const item = listed.get(button.dataset.ticker);
     button.classList.toggle('active', item?.symbol === state.selected);
-    const [priceCell, changeCell, amountCell, capCell, volumeCell, industryCell, aiCell] = [
+    const [priceCell, changeCell, amountCell, capCell, volumeCell, industryCell] = [
       ...button.children,
     ].slice(1);
     const quote = state.toss?.quotes?.[button.dataset.ticker];
@@ -376,8 +376,6 @@ function updateCatalogPrices() {
     );
     const volume = summary?.volume ?? sector?.volume;
     volumeCell.textContent = Number.isFinite(volume) ? volume.toLocaleString() : '—';
-    aiCell.textContent = '—';
-    aiCell.title = '토스증권 공개 API 미제공';
     industryCell.textContent =
       state.toss?.industries?.[button.dataset.ticker.replace('/', '.')] ?? '—';
     industryCell.title = industryCell.textContent;
@@ -446,7 +444,7 @@ async function search(append = false) {
     ticker.textContent = item.symbol + ' · ' + exchange;
     name.title = item.name;
     name.append(ticker);
-    button.append(name, ...Array.from({ length: 7 }, () => document.createElement('span')));
+    button.append(name, ...Array.from({ length: 6 }, () => document.createElement('span')));
     button.onclick = async () => {
       await selectAndOpen('browse', item.symbol);
     };
@@ -864,6 +862,19 @@ function renderRight() {
     button.append(emblem, name, value);
     return button;
   });
+  if (rightPanel === 'watch') {
+    for (const favorite of state.rankingFavorites ?? []) {
+      if (favorite.market === 'US' && state.watch.includes(favorite.symbol)) continue;
+      const row = document.createElement('div');
+      row.className = 'side-stock ranking-favorite-item';
+      const label = document.createElement('span');
+      label.textContent = favorite.name + ' · ' + favorite.symbol;
+      const market = document.createElement('small');
+      market.textContent = favorite.market === 'KR' ? '국내' : '해외';
+      row.append(label, market);
+      rows.push(row);
+    }
+  }
   if (!rows.length) {
     const empty = document.createElement('p');
     empty.className = 'side-empty';

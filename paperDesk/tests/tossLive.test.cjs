@@ -17,8 +17,20 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용
   await request('/api/v1/market-indicators/KR_BOND_30Y/candles?interval=1d&count=24', {
     method: 'GET',
   });
+  await request(
+    '/api/v1/rankings?marketCountry=KR&type=TOP_GAINERS&duration=1d&count=100&excludeInvestmentCaution=true',
+    { method: 'GET' },
+  );
+  await request('/api/v1/sectors/100/stocks?marketCountry=KR', { method: 'GET' });
+  for (const duration of ['1w', '1mo', '3mo', '6mo', '1y'])
+    await request(
+      '/api/v1/rankings?marketCountry=US&type=TOP_LOSERS&duration=' + duration + '&count=100',
+      { method: 'GET' },
+    );
   for (const [url, method] of [
     ['/api/v1/prices?symbols=AAPL', 'POST'],
+    ['/api/v1/rankings?marketCountry=KR&type=TOP_GAINERS&duration=realtime&count=100', 'GET'],
+    ['/api/v1/rankings?marketCountry=US&type=MARKET_TRADING_AMOUNT&duration=1d&count=101', 'GET'],
     ['/api/v1/exchange-rate?baseCurrency=KRW&quoteCurrency=USD', 'GET'],
     ['/api/v1/orders', 'POST'],
     ['/api/v1/accounts', 'GET'],

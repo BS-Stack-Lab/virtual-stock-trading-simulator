@@ -1,0 +1,201 @@
+(() => {
+  const panel = document.getElementById('ranking-panel');
+  const form = document.getElementById('ranking-filters');
+  const status = document.getElementById('ranking-status');
+  const rows = document.getElementById('ranking-rows');
+  const metric = document.getElementById('ranking-metric');
+  const catalogButton = document.getElementById('catalog-view');
+  const rankingButton = document.getElementById('ranking-view');
+  const watch = document.getElementById('watch');
+  const integer = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
+  const amountNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  const timestamp = new Intl.DateTimeFormat('ko-KR', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Asia/Seoul',
+  });
+  const marketNames = { KR: '국내', US: '해외 · 미국' };
+  let request = 0;
+  let live = false;
+  let favorites = new Set();
+  const numeric = (value) => (value == null || value === '' ? NaN : Number(value));
+  const format = (value, formatter, suffix = '') =>
+    Number.isFinite(value) ? formatter.format(value) + suffix : '—';
+  const percent = (change) =>
+    Number.isFinite(change) ? (change > 0 ? '+' : '') + change.toFixed(2) + '%' : '—';
+
+  function updateHearts() {
+    for (const button of rows.querySelectorAll('[data-favorite]')) {
+      const saved = favorites.has(button.dataset.favorite);
+      button.setAttribute('aria-pressed', String(saved));
+      button.setAttribute(
+        'aria-label',
+        button.dataset.name + (saved ? ' 관심 해제' : ' 관심 등록'),
+      );
+    }
+  }
+
+  function heart(market, row) {
+    const button = document.createElement('button');
+    const name = row.name ?? row.symbol;
+    button.type = 'button';
+    button.className = 'ranking-heart';
+    button.dataset.favorite = market + ':' + row.symbol;
+    button.dataset.name = name;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const error = await window.desk.action('ranking-favorite', {
+          market,
+          symbol: row.symbol,
+          name,
+          saved: !favorites.has(button.dataset.favorite),
+        });
+        if (error) status.textContent = error;
+      } catch {
+        status.textContent = '관심 종목을 저장하지 못했어요.';
+      } finally {
+        button.disabled = false;
+      }
+    };
+    return button;
+  }
+
+  function render(results, type) {
+    const fragment = document.createDocumentFragment();
+    for (const { market, data } of results) {
+      const heading = document.createElement('tr');
+      heading.className = 'ranking-market';
+      const label = document.createElement('th');
+      label.colSpan = 8;
+      const at = Date.parse(data?.rankedAt);
+      const info = !data
+        ? '조회 실패'
+        : !data.rows.length
+          ? '조회된 종목이 없어요'
+          : Number.isFinite(at)
+            ? timestamp.format(at) + ' 기준'
+            : '';
+      label.textContent = marketNames[market] + (info ? ' · ' + info : '');
+      heading.append(label);
+      fragment.append(heading);
+
+      for (const row of data?.rows ?? []) {
+        const tr = document.createElement('tr');
+        const price = numeric(row.price?.lastPrice);
+        const change = numeric(row.price?.changeRate) * 100;
+        const shares = numeric(row.shares);
+        const money = (value) =>
+          row.currency === 'USD' ? format(value, dollars) : format(value, integer, '원');
+        const criterion = type.endsWith('_VOLUME')
+          ? format(numeric(row.tradingVolume), integer, '주')
+          : type.startsWith('TOP_')
+            ? percent(change)
+            : row.currency === 'KRW' || type.startsWith('TOSS_')
+              ? money(numeric(row.tradingAmount))
+              : format(numeric(row.tradingAmount), amountNumber);
+        const favorite = tr.insertCell();
+        favorite.append(heart(market, row));
+        [
+          row.rank ?? '—',
+          row.name ? row.name + ' · ' + row.symbol : row.symbol,
+          money(price),
+          percent(change),
+          criterion,
+          money(shares > 0 && price > 0 ? shares * price : NaN),
+          row.industry ?? '—',
+        ].forEach((value, index) => {
+          const cell = tr.insertCell();
+          cell.textContent = value;
+          if (value === '—') cell.title = '토스증권 데이터 미수신';
+          if (index === 3 || (index === 4 && type.startsWith('TOP_')))
+            cell.className = change > 0 ? 'up' : change < 0 ? 'down' : '';
+        });
+        tr.lastElementChild.dataset.industry = market + ':' + row.symbol;
+        fragment.append(tr);
+      }
+    }
+    rows.replaceChildren(fragment);
+    updateHearts();
+  }
+
+  async function load() {
+    const id = ++request;
+    rows.replaceChildren();
+    const { marketCountry, type, duration, excludeInvestmentCaution } = form.elements;
+    const moving = type.value.startsWith('TOP_');
+    duration.options[0].disabled = moving;
+    if (duration.selectedOptions[0].disabled) duration.value = '1d';
+    metric.textContent = moving
+      ? '기간 등락률 순'
+      : (type.value.startsWith('TOSS_') ? '토스증권 ' : '') +
+        (type.value.endsWith('_VOLUME') ? '거래량 순' : '거래대금 순');
+    if (!live) {
+      status.textContent = '토스증권에 연결하면 시장 순위를 볼 수 있어요.';
+      return;
+    }
+    status.textContent = '토스 시장 순위를 불러오는 중이에요.';
+    const markets = marketCountry.value === 'ALL' ? ['KR', 'US'] : [marketCountry.value];
+    const rankingType = type.value;
+    const results = await Promise.all(
+      markets.map(async (market) => {
+        try {
+          const result = await window.desk.rankings({
+            marketCountry: market,
+            type: rankingType,
+            duration: duration.value,
+            excludeInvestmentCaution: excludeInvestmentCaution.checked,
+          });
+          return { market, data: result.success ? result.data : null };
+        } catch {
+          return { market, data: null };
+        }
+      }),
+    );
+    if (id !== request) return;
+    status.textContent = results.some(({ data }) => data)
+      ? duration.value === 'realtime'
+        ? '조회 시점 실시간 순위 · 새로고침으로 갱신'
+        : ''
+      : '시장 순위를 불러오지 못했어요.';
+    render(results, rankingType);
+  }
+
+  function toggle(show) {
+    ++request;
+    watch.classList.toggle('show-ranking', show);
+    panel.hidden = !show;
+    rankingButton.setAttribute('aria-pressed', String(show));
+    catalogButton.setAttribute('aria-pressed', String(!show));
+    if (show) void load();
+  }
+  rankingButton.onclick = () => toggle(true);
+  catalogButton.onclick = () => toggle(false);
+  document.getElementById('search').addEventListener('input', () => {
+    if (!panel.hidden) toggle(false);
+  });
+  form.onchange = () => void load();
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    void load();
+  };
+  window.desk.subscribe((state) => {
+    favorites = new Set(
+      (state.rankingFavorites ?? []).map(({ market, symbol }) => market + ':' + symbol),
+    );
+    updateHearts();
+    for (const cell of rows.querySelectorAll('[data-industry]')) {
+      const [market, symbol] = cell.dataset.industry.split(':');
+      const industries = market === 'KR' ? state.toss?.domesticIndustries : state.toss?.industries;
+      if (industries?.[symbol]) {
+        cell.textContent = industries[symbol];
+        cell.title = '';
+      }
+    }
+    const connected = !!state.toss?.live;
+    if (connected === live) return;
+    live = connected;
+    if (!panel.hidden) void load();
+  });
+})();
