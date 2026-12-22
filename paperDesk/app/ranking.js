@@ -118,7 +118,15 @@
           row.industry ?? '—',
         ].forEach((value, index) => {
           const cell = tr.insertCell();
-          if (index === 6 && row.industry) {
+          if (index === 1) {
+            const name = document.createElement('span');
+            name.className = 'ranking-name';
+            name.title = value;
+            const label = document.createElement('span');
+            label.textContent = value;
+            name.append(label);
+            cell.append(name);
+          } else if (index === 6 && row.industry) {
             const tag = document.createElement('span');
             tag.className = 'ranking-industry';
             tag.textContent = value;
