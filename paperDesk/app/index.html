@@ -75,8 +75,8 @@
         <div id="market-indicators"></div>
       </section>
       <section id="watch">
-        <section id="ranking-panel" aria-labelledby="ranking-title" hidden>
-          <h2 id="ranking-title">시장 순위</h2>
+        <section id="ranking-panel" aria-label="시장 순위" hidden>
+          <div class="ranking-heading"><h2 id="ranking-title">실시간 차트</h2></div>
           <form id="ranking-filters">
             <fieldset class="ranking-group">
               <legend>시장</legend>
@@ -116,9 +116,8 @@
                 ><input type="radio" name="type" value="TOP_LOSERS" /><span>급하락</span></label
               >
             </fieldset>
-            <label
-              >기간
-              <select name="duration">
+            <label class="ranking-period">
+              <select name="duration" aria-label="기간">
                 <option value="realtime">실시간</option>
                 <option value="1d" selected>1일</option>
                 <option value="1w">1주일</option>
@@ -128,19 +127,27 @@
                 <option value="1y">1년</option>
               </select></label
             >
-            <label
+            <label class="ranking-caution"
               ><input type="checkbox" name="excludeInvestmentCaution" />투자 유의 종목 제외</label
             >
-            <button type="submit">새로고침</button>
+            <button class="ranking-refresh" type="submit">새로고침</button>
           </form>
           <p id="ranking-status" role="status"></p>
           <div class="ranking-scroll">
             <table>
+              <colgroup>
+                <col class="ranking-favorite-column" />
+                <col class="ranking-number-column" />
+                <col class="ranking-name-column" />
+              </colgroup>
+              <colgroup>
+                <col class="ranking-price-column" />
+                <col class="ranking-value-column" span="3" />
+                <col />
+              </colgroup>
               <thead>
                 <tr>
-                  <th scope="col">관심</th>
-                  <th scope="col">순위</th>
-                  <th scope="col">종목</th>
+                  <th colspan="3" scope="colgroup">순위</th>
                   <th scope="col">현재가</th>
                   <th scope="col">등락률</th>
                   <th id="ranking-metric" scope="col">거래대금 순</th>

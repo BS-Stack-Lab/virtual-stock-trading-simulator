@@ -11,6 +11,16 @@
   const integer = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
   const amountNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  const compactWon = new Intl.NumberFormat('ko-KR', {
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  });
+  const compactDollars = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  });
   const timestamp = new Intl.DateTimeFormat('ko-KR', {
     dateStyle: 'short',
     timeStyle: 'short',
@@ -113,6 +123,18 @@
             tag.className = 'ranking-industry';
             tag.textContent = value;
             cell.append(tag);
+          } else if ((index === 4 || index === 5) && value.length > 11 && !value.endsWith('%')) {
+            const number =
+              index === 5
+                ? shares * price
+                : numeric(type.endsWith('_VOLUME') ? row.tradingVolume : row.tradingAmount);
+            const isWon = value.endsWith('원');
+            cell.textContent = format(
+              number,
+              isWon || !value.startsWith('$') ? compactWon : compactDollars,
+              isWon ? '원' : value.endsWith('주') ? '주' : '',
+            );
+            cell.title = value;
           } else cell.textContent = value;
           if (value === '—') cell.title = '토스증권 데이터 미수신';
           if (index === 3 || (index === 4 && type.startsWith('TOP_')))
@@ -135,8 +157,9 @@
     if (duration.selectedOptions[0].disabled) duration.value = '1d';
     metric.textContent = moving
       ? '기간 등락률 순'
-      : (type.value.startsWith('TOSS_') ? '토스증권 ' : '') +
-        (type.value.endsWith('_VOLUME') ? '거래량 순' : '거래대금 순');
+      : type.value.endsWith('_VOLUME')
+        ? '거래량 순'
+        : '거래대금 순';
     if (!live) {
       status.textContent = '토스증권에 연결하면 시장 순위를 볼 수 있어요.';
       return;
