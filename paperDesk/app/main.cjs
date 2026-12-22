@@ -15,12 +15,8 @@ const {
 const { demoHistory, demoTick } = require('./demo.cjs');
 const updates = require('./appUpdate.cjs');
 const { createExternalIndicators } = require('./externalIndicators.cjs');
-const externalIndicators = createExternalIndicators((url, options) => {
-  const host = new URL(url).hostname;
-  return ['fred.stlouisfed.org', 'api.stlouisfed.org'].includes(host)
-    ? net.fetch(url, options)
-    : fetch(url, options);
-});
+const marketFetch = (url, options) => net.fetch(String(url), { ...options, credentials: 'omit' });
+const externalIndicators = createExternalIndicators(marketFetch);
 let applyingUpdate = false;
 let installingUpdate = false;
 function hasPendingOrders() {
@@ -363,10 +359,14 @@ async function connectToss(input, restore = false) {
   connectingToss = true;
   const current = () => loginAttempt === controller && !controller.signal.aborted;
   try {
-    const client = tossMarket.createClient(tossMarket.liveTransport(controller.signal), Date.now, {
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-    });
+    const client = tossMarket.createClient(
+      tossMarket.liveTransport(controller.signal, marketFetch),
+      Date.now,
+      {
+        clientId: input.clientId,
+        clientSecret: input.clientSecret,
+      },
+    );
     await client.authenticate();
     if (!current()) return reject('AUTH_FAILED');
     changeMode(true, 'live', !restore);

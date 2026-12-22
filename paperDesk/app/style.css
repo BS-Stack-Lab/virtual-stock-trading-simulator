@@ -1992,8 +1992,35 @@ header #filter input {
 .ranking-scroll :is(th, td):last-child {
   text-align: left;
 }
-.ranking-scroll td:nth-child(n + 3) {
+.ranking-scroll td:nth-child(n + 4) {
   overflow-wrap: anywhere;
+}
+.ranking-name {
+  display: block;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.ranking-name > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ranking-name:hover > span,
+  .ranking-scroll tr:focus-within .ranking-name > span {
+    width: max-content;
+    animation: ranking-name-scroll 5s 400ms ease-in-out 2 alternate;
+  }
+}
+@keyframes ranking-name-scroll {
+  15% {
+    transform: translateX(0);
+  }
+  85%,
+  100% {
+    transform: translateX(min(0px, calc(100cqi - 100%)));
+  }
 }
 .ranking-scroll tbody tr {
   height: 44px;

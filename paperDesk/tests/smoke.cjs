@@ -20,6 +20,60 @@ async function run() {
   const instance = await launch();
   try {
     const page = await instance.firstWindow();
+    await instance.evaluate(async ({ net }) => {
+      const { createServer } = process.mainModule.require('node:http');
+      const assert = process.mainModule.require('node:assert/strict');
+      let reached = 0;
+      let signalRequest;
+      const requested = new Promise((resolve) => {
+        signalRequest = resolve;
+      });
+      const server = createServer((req, res) => {
+        if (req.url === '/slow') {
+          signalRequest();
+          return;
+        }
+        if (req.url === '/redirect') {
+          res.writeHead(302, { Location: '/result' }).end();
+          return;
+        }
+        reached++;
+        req.setEncoding('utf8');
+        let body = '';
+        req.on('data', (chunk) => {
+          body += chunk;
+        });
+        req.on('end', () => res.end(body));
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const origin = 'http://127.0.0.1:' + server.address().port;
+        const controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+        const aborted = assert.rejects(net.fetch(origin + '/slow', { signal }));
+        await Promise.race([
+          requested,
+          aborted.then(() => {
+            throw Error('Loopback request never reached the server');
+          }),
+        ]);
+        controller.abort();
+        await aborted;
+        await assert.rejects(net.fetch(origin + '/redirect', { redirect: 'error' }));
+        assert.equal(reached, 0);
+        const response = await net.fetch(origin + '/result', {
+          method: 'POST',
+          body: new URLSearchParams({ grant_type: 'client_credentials' }),
+          credentials: 'omit',
+        });
+        assert.equal(await response.text(), 'grant_type=client_credentials');
+        assert.equal(reached, 1);
+      } finally {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    });
+
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(4500);
@@ -121,7 +175,7 @@ async function run() {
     await page.waitForSelector('#results [data-ticker]');
     await click('#tabs button:last-child');
     assert.match(await text('#records'), /취소/);
-    await instance.evaluate(() => {
+    await instance.evaluate(({ net }) => {
       let at = Date.parse('2026-12-15T15:00:00Z');
       globalThis.advanceTossTestClock = () => {
         at += 120000;
@@ -129,10 +183,11 @@ async function run() {
       Date.now = () => at;
       const calls = [];
       globalThis.tossTestCalls = calls;
-      globalThis.fetch = async (url, options) => {
+      const fetch = net.fetch.bind(net);
+      net.fetch = async (url, options) => {
         const target = new URL(url);
+        if (target.origin !== 'https://openapi.tossinvest.com') return fetch(url, options);
         calls.push([target.origin, target.pathname, options.method]);
-        if (target.origin !== 'https://openapi.tossinvest.com') throw Error('unexpected host');
         if (target.pathname === '/oauth2/token' && options.method === 'POST')
           return new Response(JSON.stringify({ access_token: 'mocktoken', expires_in: 3600 }));
         if (target.pathname === '/api/v1/sectors')
