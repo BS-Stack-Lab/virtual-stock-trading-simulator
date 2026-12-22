@@ -256,6 +256,8 @@ async function run() {
     await page.waitForFunction(() =>
       document.getElementById('mode').textContent.includes('실제 1분봉'),
     );
+    await page.waitForSelector('#ranking-panel:not([hidden])');
+    await click('#search');
     await page.waitForSelector('#catalog-status:not([hidden])');
     assert.match(await text('#catalog-message'), /불러오는 중/);
     assert.equal(await text('#count'), '');
@@ -302,7 +304,8 @@ async function run() {
     await click('#currency-usd');
     assert.equal(await rankedCells.nth(3).innerText(), '$25,000.00');
     await click('#currency-krw');
-    await click('#ranking-view');
+    await click('#search');
+    await page.locator('#search').press('Escape');
     await page.waitForSelector('[data-favorite="KR:005930"]');
     await page.waitForSelector('[data-favorite="US:AAAP"]');
     await page.locator('[data-industry="KR:005930"]').filter({ hasText: '금융' }).waitFor();
@@ -324,7 +327,7 @@ async function run() {
     await page.waitForSelector('[data-favorite="KR:005930"]');
     assert.match(await text('#ranking-rows'), /246주/);
     await page.screenshot({ path: path.join(profile, 'market-ranking.png'), scale: 'css' });
-    await click('#catalog-view');
+    await click('#search');
     await page.waitForSelector('#results [data-ticker]');
     await page.screenshot({ path: path.join(profile, 'overview-krw.png'), scale: 'css' });
     assert.match(
@@ -343,6 +346,9 @@ async function run() {
     await page.waitForSelector('#results [data-ticker="AAPL"]');
     assert.equal(await page.locator('#results [data-ticker]').count(), 1);
     await fill('#search', '');
+    await page.waitForSelector('#ranking-panel:not([hidden])');
+    await page.locator('#search').blur();
+    await click('#search');
     await page.waitForFunction(() => document.querySelector('#results').childElementCount === 200);
     await page.locator('#results').evaluate((list) => {
       list.scrollTop = list.scrollHeight * 0.51;
