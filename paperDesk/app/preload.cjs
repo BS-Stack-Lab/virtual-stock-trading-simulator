@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('desk', {
   lookup: (q) => ipcRenderer.invoke('lookup', q),
+  rankings: (query) => ipcRenderer.invoke('market:rankings', query),
   marketKey: (data) => ipcRenderer.invoke('market:key', data),
   marketConnect: (data) => ipcRenderer.invoke('market:connect', data),
   candles: (data) => ipcRenderer.invoke('market:candles', data),

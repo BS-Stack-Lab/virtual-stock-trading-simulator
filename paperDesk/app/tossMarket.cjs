@@ -1,4 +1,48 @@
 const { indicatorSymbols } = require('./marketOverview.cjs');
+const rankingTypes = new Set([
+  'TOSS_SECURITIES_TRADING_AMOUNT',
+  'TOSS_SECURITIES_TRADING_VOLUME',
+  'MARKET_TRADING_AMOUNT',
+  'MARKET_TRADING_VOLUME',
+  'TOP_GAINERS',
+  'TOP_LOSERS',
+]);
+function rankingQuery({ marketCountry, type, duration, excludeInvestmentCaution } = {}) {
+  if (
+    !['KR', 'US'].includes(marketCountry) ||
+    !rankingTypes.has(type) ||
+    !['realtime', '1d', '1w', '1mo', '3mo', '6mo', '1y'].includes(duration) ||
+    (duration === 'realtime' && type.startsWith('TOP_')) ||
+    (excludeInvestmentCaution !== undefined && typeof excludeInvestmentCaution !== 'boolean')
+  )
+    throw Error('DATA_UNAVAILABLE');
+  return {
+    marketCountry,
+    type,
+    duration,
+    count: '100',
+    ...(excludeInvestmentCaution === undefined
+      ? {}
+      : { excludeInvestmentCaution: String(excludeInvestmentCaution) }),
+  };
+}
+function allowsRanking(params) {
+  try {
+    const caution = params.get('excludeInvestmentCaution');
+    const query = rankingQuery({
+      marketCountry: params.get('marketCountry'),
+      type: params.get('type'),
+      duration: params.get('duration'),
+      excludeInvestmentCaution: caution === null ? undefined : caution === 'true',
+    });
+    return (
+      params.size === Object.keys(query).length &&
+      Object.entries(query).every(([key, value]) => params.get(key) === value)
+    );
+  } catch {
+    return false;
+  }
+}
 const MINUTE = 60000;
 const OPEN = Date.parse('2026-12-14T14:30:00Z');
 const CLOSE = OPEN + 390 * MINUTE;
@@ -152,21 +196,16 @@ function createClient(
     authenticate,
     candles,
     sectors: () => read('/api/v1/sectors'),
-    sectorStocks: (id) =>
-      read('/api/v1/sectors/' + encodeURIComponent(id) + '/stocks', { marketCountry: 'US' }),
-    sectorEtfs: (id) =>
-      read('/api/v1/sectors/' + encodeURIComponent(id) + '/etfs', { marketCountry: 'US' }),
+    sectorStocks: (id, marketCountry = 'US') =>
+      read('/api/v1/sectors/' + encodeURIComponent(id) + '/stocks', { marketCountry }),
+    sectorEtfs: (id, marketCountry = 'US') =>
+      read('/api/v1/sectors/' + encodeURIComponent(id) + '/etfs', { marketCountry }),
     indicators: () =>
       read('/api/v1/market-indicators/prices', { symbols: indicatorSymbols.join(',') }),
     indicatorCandles: (symbol) =>
       read('/api/v1/market-indicators/' + symbol + '/candles', { interval: '1d', count: '24' }),
-    rankings: () =>
-      read('/api/v1/rankings', {
-        marketCountry: 'US',
-        type: 'MARKET_TRADING_AMOUNT',
-        duration: '1d',
-        count: '100',
-      }),
+    rankings: (input = { marketCountry: 'US', type: 'MARKET_TRADING_AMOUNT', duration: '1d' }) =>
+      read('/api/v1/rankings', rankingQuery(input)),
     listedStocks: (market) => read('/api/v1/stocks/all', { market, status: 'ACTIVE' }),
     stocks: (symbols) => read('/api/v1/stocks', { symbols: symbols.join(',') }),
     prices: (symbols) => read('/api/v1/prices', { symbols: symbols.join(',') }),
@@ -238,12 +277,10 @@ function liveTransport(signal, fetcher = fetch) {
               url.searchParams.get('status') === 'ACTIVE') ||
             (url.pathname === '/api/v1/sectors' && !url.search) ||
             (/^\/api\/v1\/sectors\/[A-Za-z0-9_-]{1,40}\/(?:stocks|etfs)$/.test(url.pathname) &&
-              url.searchParams.get('marketCountry') === 'US') ||
+              url.searchParams.size === 1 &&
+              ['KR', 'US'].includes(url.searchParams.get('marketCountry'))) ||
             overviewAllowed ||
-            (url.pathname === '/api/v1/rankings' &&
-              url.searchParams.get('marketCountry') === 'US' &&
-              url.searchParams.get('type') === 'MARKET_TRADING_AMOUNT' &&
-              url.searchParams.get('duration') === '1d') ||
+            (url.pathname === '/api/v1/rankings' && allowsRanking(url.searchParams)) ||
             (url.pathname === '/api/v1/exchange-rate' &&
               url.searchParams.get('baseCurrency') === 'USD' &&
               url.searchParams.get('quoteCurrency') === 'KRW'))));

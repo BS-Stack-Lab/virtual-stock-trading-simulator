@@ -96,10 +96,19 @@ function createSession({ getAccount, commit, selected, active, publish }) {
   let industries = {};
   let sectorStats = {};
   let etfDepths = new Map();
-  let sectorLookup;
-  let nextSectorLookup = 0;
-  async function refreshIndustries() {
-    if (!active() || !live || !client || sectorLookup || Date.now() < nextSectorLookup) return;
+  let domesticIndustries = {};
+  const sectorLookups = new Map();
+  const nextSectorLookup = new Map();
+  async function refreshIndustries(market = 'US') {
+    if (
+      !active() ||
+      !live ||
+      !client ||
+      sectorLookups.has(market) ||
+      Date.now() < (nextSectorLookup.get(market) ?? 0)
+    )
+      return;
+    const names = market === 'KR' ? domesticIndustries : industries;
     const source = client;
     const load = (async () => {
       const { sectors } = await source.sectors();
@@ -117,7 +126,9 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         await delay(250, undefined, { ref: false });
         if (source !== client) return [];
         const request = () =>
-          kind === 'stocks' ? source.sectorStocks(sectorId) : source.sectorEtfs(sectorId);
+          kind === 'stocks'
+            ? source.sectorStocks(sectorId, market)
+            : source.sectorEtfs(sectorId, market);
         try {
           let result;
           try {
@@ -142,7 +153,8 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         if (source !== client) return;
         for (const row of stocks) {
           if (typeof row.symbol !== 'string' || !/^[A-Z0-9.-]+$/.test(row.symbol)) continue;
-          industries[row.symbol] ??= name;
+          names[row.symbol] ??= name;
+          if (market !== 'US') continue;
           const stats = (sectorStats[row.symbol] ??= {});
           const volume = row.volume == null ? NaN : Number(row.volume);
           const amount = row.tradingAmount == null ? NaN : Number(row.tradingAmount);
@@ -164,24 +176,25 @@ function createSession({ getAccount, commit, selected, active, publish }) {
           if (typeof symbol !== 'string' || !/^[A-Z0-9.-]+$/.test(symbol) || etfIndustries[symbol])
             continue;
           etfIndustries[symbol] = name;
-          if ((etfDepths.get(symbol) ?? -1) > depth) continue;
-          etfDepths.set(symbol, depth);
-          industries[symbol] = name;
+          const key = market + ':' + symbol;
+          if ((etfDepths.get(key) ?? -1) > depth) continue;
+          etfDepths.set(key, depth);
+          names[symbol] = name;
           changed = true;
         }
         if (changed) publish();
       }
       if (source !== client) return;
-      nextSectorLookup = Date.now() + (incomplete ? 900000 : 300000);
+      nextSectorLookup.set(market, Date.now() + (incomplete ? 900000 : 300000));
       publish();
     })();
-    sectorLookup = load;
+    sectorLookups.set(market, load);
     try {
       await load;
     } catch {
-      if (source === client) nextSectorLookup = Date.now() + 3600000;
+      if (source === client) nextSectorLookup.set(market, Date.now() + 3600000);
     } finally {
-      if (sectorLookup === load) sectorLookup = undefined;
+      if (sectorLookups.get(market) === load) sectorLookups.delete(market);
     }
   }
   let nextRankings = 0;
@@ -380,8 +393,9 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       industries = {};
       sectorStats = {};
       etfDepths = new Map();
-      sectorLookup = undefined;
-      nextSectorLookup = 0;
+      domesticIndustries = {};
+      sectorLookups.clear();
+      nextSectorLookup.clear();
       sharesOutstanding = {};
       nextRankings = 0;
       fx = undefined;
@@ -431,6 +445,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         rankings,
         overview: overview.snapshot(),
         industries,
+        domesticIndustries,
         sectorStats,
         sharesOutstanding,
         exchangeRate: fx?.until > now ? fx.rate : null,
@@ -438,6 +453,34 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       };
     },
     handlers: {
+      'market:rankings': (input) =>
+        external(async () => {
+          if (!active() || !live || !client || !input) throw Error('DATA_UNAVAILABLE');
+          const source = client;
+          const result = await source.rankings(input);
+          if (!Array.isArray(result?.rankings)) throw Error('DATA_UNAVAILABLE');
+          if (input.marketCountry === 'KR') void refreshIndustries('KR');
+          const names = input.marketCountry === 'KR' ? domesticIndustries : industries;
+          const currency = input.marketCountry === 'KR' ? 'KRW' : 'USD';
+          const rows = result.rankings.filter(
+            (row) => row.currency === currency && /^[A-Z0-9.-]+$/.test(row.symbol ?? ''),
+          );
+          const symbols = [...new Set(rows.map(({ symbol }) => symbol))].slice(0, 100);
+          const details = symbols.length ? await source.stocks(symbols).catch(() => []) : [];
+          const metadata = new Map(
+            (Array.isArray(details) ? details : []).map((row) => [row.symbol, row]),
+          );
+          if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
+          return {
+            rankedAt: result.rankedAt,
+            rows: rows.map((row) => ({
+              ...row,
+              name: metadata.get(row.symbol)?.name,
+              shares: metadata.get(row.symbol)?.sharesOutstanding,
+              industry: names[row.symbol],
+            })),
+          };
+        }),
       'market:candles': (input) =>
         external(async () => {
           if (
