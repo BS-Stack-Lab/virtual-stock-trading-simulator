@@ -75,11 +75,8 @@
         <div id="market-indicators"></div>
       </section>
       <section id="watch">
-        <nav class="ranking-tabs" aria-label="종목 화면">
-          <button id="catalog-view" type="button" aria-pressed="true">종목 목록</button>
-          <button id="ranking-view" type="button" aria-pressed="false">시장 순위</button>
-        </nav>
-        <section id="ranking-panel" aria-label="토스 시장 순위" hidden>
+        <section id="ranking-panel" aria-labelledby="ranking-title" hidden>
+          <h2 id="ranking-title">시장 순위</h2>
           <form id="ranking-filters">
             <fieldset class="ranking-group">
               <legend>시장</legend>
@@ -156,7 +153,7 @@
           </div>
         </section>
         <div class="catalog-title">
-          <h2>미국 종목 <span id="count"></span></h2>
+          <h2><span id="catalog-heading">미국 종목</span> <span id="count"></span></h2>
           <div class="switch" id="catalog-tabs">
             <button class="active" aria-pressed="true">전체</button
             ><button aria-pressed="false">관심</button>

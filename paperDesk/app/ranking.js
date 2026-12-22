@@ -4,8 +4,9 @@
   const status = document.getElementById('ranking-status');
   const rows = document.getElementById('ranking-rows');
   const metric = document.getElementById('ranking-metric');
-  const catalogButton = document.getElementById('catalog-view');
-  const rankingButton = document.getElementById('ranking-view');
+  const search = document.getElementById('search');
+  const catalogHeading = document.getElementById('catalog-heading');
+  let browsing = false;
   const watch = document.getElementById('watch');
   const integer = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
   const amountNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
@@ -107,7 +108,12 @@
           row.industry ?? '—',
         ].forEach((value, index) => {
           const cell = tr.insertCell();
-          cell.textContent = value;
+          if (index === 6 && row.industry) {
+            const tag = document.createElement('span');
+            tag.className = 'ranking-industry';
+            tag.textContent = value;
+            cell.append(tag);
+          } else cell.textContent = value;
           if (value === '—') cell.title = '토스증권 데이터 미수신';
           if (index === 3 || (index === 4 && type.startsWith('TOP_')))
             cell.className = change > 0 ? 'up' : change < 0 ? 'down' : '';
@@ -162,18 +168,28 @@
     render(results, rankingType);
   }
 
-  function toggle(show) {
+  function updateView() {
+    const showRanking = live && !browsing;
+    catalogHeading.textContent = live ? '종목 검색' : '미국 종목';
+    if (showRanking === !panel.hidden) return;
     ++request;
-    watch.classList.toggle('show-ranking', show);
-    panel.hidden = !show;
-    rankingButton.setAttribute('aria-pressed', String(show));
-    catalogButton.setAttribute('aria-pressed', String(!show));
-    if (show) void load();
+    watch.classList.toggle('show-ranking', showRanking);
+    panel.hidden = !showRanking;
+    if (showRanking) void load();
   }
-  rankingButton.onclick = () => toggle(true);
-  catalogButton.onclick = () => toggle(false);
-  document.getElementById('search').addEventListener('input', () => {
-    if (!panel.hidden) toggle(false);
+  search.addEventListener('focus', () => {
+    browsing = true;
+    updateView();
+  });
+  search.addEventListener('input', () => {
+    browsing = Boolean(search.value.trim());
+    updateView();
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !live) return;
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    search.blur();
   });
   form.onchange = () => void load();
   form.onsubmit = (event) => {
@@ -189,13 +205,16 @@
       const [market, symbol] = cell.dataset.industry.split(':');
       const industries = market === 'KR' ? state.toss?.domesticIndustries : state.toss?.industries;
       if (industries?.[symbol]) {
-        cell.textContent = industries[symbol];
+        const tag = cell.firstElementChild ?? document.createElement('span');
+        tag.className = 'ranking-industry';
+        if (tag.textContent !== industries[symbol]) tag.textContent = industries[symbol];
+        if (!tag.parentNode) cell.replaceChildren(tag);
         cell.title = '';
       }
     }
     const connected = !!state.toss?.live;
     if (connected === live) return;
     live = connected;
-    if (!panel.hidden) void load();
+    updateView();
   });
 })();
