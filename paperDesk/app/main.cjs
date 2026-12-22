@@ -205,6 +205,7 @@ function snapshot() {
   return {
     tossConnection: {
       remembered: credentialStore.exists(),
+      legacy: credentialStore.needsReentry?.() ?? false,
       status: restoreStatus,
       restoring,
     },
@@ -338,7 +339,11 @@ async function action(type, payload) {
   }
   return null;
 }
-const { createCredentialStore, valid } = require('./tossCredentials.cjs');
+const {
+  createCredentialStore,
+  createLocalTossCredentialStore,
+  valid,
+} = require('./tossCredentials.cjs');
 const { createMarketKeyStore } = require('./marketKeyStore.cjs');
 let credentialStore;
 let loginAttempt;
@@ -414,7 +419,7 @@ async function restoreToss() {
     if (epoch === restoreEpoch)
       restoreStatus =
         error.message === 'SECURE_STORAGE_TIMEOUT'
-          ? '보안 저장소 응답이 지연됐어요. Mac에서 키체인 요청을 확인한 뒤 다시 시도하세요.'
+          ? '보안 저장소 응답이 지연됐어요. 다시 시도해 주세요.'
           : '저장된 키를 열 수 없어요. 다시 연결하세요.';
   } finally {
     restoring = false;
@@ -422,11 +427,14 @@ async function restoreToss() {
   }
 }
 function boot() {
-  file = join(app.getPath('userData'), 'practice-v1.json');
-  credentialStore = createCredentialStore(
-    join(app.getPath('userData'), 'toss-connection.enc'),
-    safeStorage,
-  );
+  const userData = app.getPath('userData');
+  file = join(userData, 'practice-v1.json');
+  credentialStore =
+    process.platform === 'darwin'
+      ? createLocalTossCredentialStore(userData)
+      : createCredentialStore(join(userData, 'toss-connection.enc'), safeStorage);
+  if (credentialStore.needsReentry?.())
+    restoreStatus = '토스 키를 한 번 다시 입력하고 연결 기억하기를 선택해 주세요.';
   try {
     accounts = fs.existsSync(file)
       ? JSON.parse(fs.readFileSync(file, 'utf8'))

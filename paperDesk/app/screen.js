@@ -584,7 +584,7 @@ $('toss-keys').onsubmit = async (event) => {
     const result = await request;
     if (result.success) {
       $('toss-login').close();
-      if (result.data.warning) notify('시세에 연결했지만 키를 보안 저장소에 저장하지 못했어요.');
+      if (result.data.warning) notify('시세에 연결했지만 키를 이 사용자 계정에 저장하지 못했어요.');
     } else $('toss-error').textContent = paperError(result.error.code);
   } finally {
     button.disabled = false;
@@ -802,7 +802,7 @@ function renderRight() {
       : '저장된 토스 연결이 없어요.');
   $('toss-restore').hidden = !state.tossConnection.remembered || !!state.toss?.live;
   $('toss-restore').disabled = state.tossConnection.restoring;
-  $('toss-forget').disabled = !state.tossConnection.remembered;
+  $('toss-forget').disabled = !state.tossConnection.remembered && !state.tossConnection.legacy;
   if (list.hidden) return;
   const sort = $('right-sort');
   const order = sort.value;

@@ -1,4 +1,6 @@
 const fs = require('node:fs');
+const { join } = require('node:path');
+const { writePrivateJson } = require('./marketKeyStore.cjs');
 
 function valid(input) {
   return [input?.clientId, input?.clientSecret].every(
@@ -62,4 +64,35 @@ function createCredentialStore(path, storage, platform = process.platform, timeo
     },
   };
 }
-module.exports = { createCredentialStore, valid };
+function createLocalTossCredentialStore(userData) {
+  const directory = join(userData, 'market-keys');
+  const file = join(directory, 'toss.json');
+  const legacy = join(userData, 'toss-connection.enc');
+
+  return {
+    exists: () => fs.existsSync(file),
+    needsReentry: () => !fs.existsSync(file) && fs.existsSync(legacy),
+    async read() {
+      if (!fs.existsSync(file)) return null;
+      const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (value?.version !== 1 || !valid(value)) throw Error('SECURE_STORAGE');
+      return { clientId: value.clientId, clientSecret: value.clientSecret };
+    },
+    async remember(input, isCurrent) {
+      if (!valid(input)) throw Error('SECURE_STORAGE');
+      if (!isCurrent()) return false;
+      writePrivateJson(directory, file, {
+        version: 1,
+        clientId: input.clientId,
+        clientSecret: input.clientSecret,
+      });
+      return true;
+    },
+    clear() {
+      for (const candidate of [legacy, legacy + '.tmp', file])
+        fs.rmSync(candidate, { force: true });
+    },
+  };
+}
+
+module.exports = { createCredentialStore, createLocalTossCredentialStore, valid };
