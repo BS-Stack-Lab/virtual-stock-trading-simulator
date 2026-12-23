@@ -48,22 +48,48 @@
     </header>
     <main id="workspace">
       <div id="detail-heading" hidden>
-        <button id="detail-back" type="button">← 종목 둘러보기</button>
-        <div>
-          <h1 id="detail-name"></h1>
-          <small id="detail-symbol"></small>
+        <div class="detail-symbol-summary">
+          <div class="detail-identity">
+            <h1 id="detail-name"></h1>
+            <small id="detail-symbol"></small>
+            <span id="detail-actions"></span>
+          </div>
+          <div class="detail-price-line">
+            <strong id="detail-price"></strong><b id="detail-change"></b>
+          </div>
+          <button id="detail-back" type="button">← 종목 둘러보기</button>
         </div>
-        <strong id="detail-price"></strong>
+        <dl id="detail-statistics" aria-label="최근 분봉"></dl>
       </div>
       <section id="detail-quotes" hidden>
-        <h2>시세와 호가</h2>
-        <p id="quote-source" role="status"></p>
-        <div id="detail-depth"></div>
-        <h3>최근 분봉</h3>
-        <dl id="detail-statistics"></dl>
-        <h3>내 보유 수량</h3>
-        <p id="detail-holdings"></p>
+        <h2 class="detail-panel-title"><span>호가</span></h2>
+        <div class="detail-quote-body">
+          <div id="detail-depth"></div>
+          <p id="quote-source" role="status"></p>
+        </div>
       </section>
+      <section id="detail-prices" hidden>
+        <h2 class="detail-panel-title"><span>시세</span></h2>
+        <div class="detail-price-period">최근 분봉</div>
+        <div class="detail-price-scroll">
+          <table aria-label="최근 분봉 시세">
+            <thead>
+              <tr>
+                <th scope="col">종가</th>
+                <th scope="col">등락률</th>
+                <th scope="col">거래량 (주)</th>
+                <th scope="col">시간 (ET)</th>
+              </tr>
+            </thead>
+            <tbody id="detail-price-rows"></tbody>
+          </table>
+          <p id="detail-price-empty" hidden>수신된 분봉이 없어요.</p>
+        </div>
+      </section>
+      <div id="detail-order-stack" hidden>
+        <h2 class="detail-panel-title"><span>모의 주문</span></h2>
+        <p id="detail-holdings"></p>
+      </div>
       <section id="ranking-quote-detail" hidden>
         <h2>토스증권 순위 시세</h2>
         <dl>
@@ -190,7 +216,8 @@
         <div class="empty" id="noResults" hidden>일치하는 종목이 없어요</div>
       </section>
       <section id="market" hidden>
-        <div class="row">
+        <h2 class="detail-panel-title"><span>차트</span></h2>
+        <div class="row detail-chart-symbol">
           <div id="badge"></div>
           <div>
             <div class="row">
