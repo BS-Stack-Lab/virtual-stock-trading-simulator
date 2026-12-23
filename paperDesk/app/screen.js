@@ -940,8 +940,33 @@ function setRailCollapsed(value) {
   if (!value && detailOpen && rightPanel === 'order') openPanel('invest');
 }
 
+let rankingQuoteDetail;
+
+$('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
+  if (detail.market === 'US') {
+    const error = await action('browse', detail.symbol.replace('.', '/'));
+    if (!error) {
+      rankingQuoteDetail = undefined;
+      showDetail(true);
+      return;
+    }
+  }
+  rankingQuoteDetail = detail;
+  showDetail(true);
+});
+
 function renderDetail() {
   if (!detailOpen || !state) return;
+  if (rankingQuoteDetail) {
+    const { market, name, symbol, price, change, marketCap, industry } = rankingQuoteDetail;
+    $('detail-name').textContent = name;
+    $('detail-symbol').textContent = symbol + (market === 'KR' ? ' · 국내 · KRW' : ' · 미국 · USD');
+    $('detail-price').textContent = price;
+    $('ranking-quote-change').textContent = change;
+    $('ranking-quote-cap').textContent = marketCap;
+    $('ranking-quote-industry').textContent = industry;
+    return;
+  }
   $('detail-name').textContent = stock.name;
   $('detail-symbol').textContent = stock.symbol + ' · ' + stock.exchange + ' · USD';
   $('detail-price').textContent = money(price(stock));
@@ -970,9 +995,13 @@ function renderDetail() {
 
 function showDetail(value) {
   detailOpen = value;
+  if (!value) rankingQuoteDetail = undefined;
+  const quoteOnly = value && Boolean(rankingQuoteDetail);
+  $('workspace').classList.toggle('ranking-quote-detail', quoteOnly);
   $('workspace').classList.toggle('symbol-detail', value);
+  $('ranking-quote-detail').hidden = !quoteOnly;
   $('detail-heading').hidden = !value;
-  $('detail-quotes').hidden = !value;
+  $('detail-quotes').hidden = !value || quoteOnly;
   $('watch').hidden = value;
   $('market').hidden = !value;
   if (value) {
@@ -994,6 +1023,7 @@ function showDetail(value) {
 async function selectAndOpen(type, symbol) {
   const error = await action(type, symbol);
   if (error) return notify(error);
+  rankingQuoteDetail = undefined;
   showDetail(true);
 }
 $('toggle-rail').onclick = () => setRailCollapsed(!railCollapsed);

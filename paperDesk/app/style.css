@@ -1995,8 +1995,13 @@ header #filter input {
 .ranking-scroll td:nth-child(n + 4) {
   overflow-wrap: anywhere;
 }
+.ranking-stock-row {
+  cursor: pointer;
+}
 .ranking-name {
   display: block;
+  width: 100%;
+  text-align: left;
   overflow: hidden;
   container-type: inline-size;
 }
@@ -2070,4 +2075,16 @@ header #filter input {
   background: #07194c0a;
   font-size: 12px;
   line-height: 16px;
+}
+
+#ranking-quote-detail {
+  grid-area: quotes;
+  padding: 16px;
+}
+#workspace.ranking-quote-detail {
+  grid-template-columns: minmax(0, 1fr) 60px;
+  grid-template-areas: 'heading side' 'quotes side';
+}
+#workspace.ranking-quote-detail :is(#market, #ticket, #portfolio) {
+  display: none;
 }

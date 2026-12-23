@@ -106,6 +106,23 @@
             : row.currency === 'KRW' || type.startsWith('TOSS_')
               ? money(numeric(row.tradingAmount))
               : format(numeric(row.tradingAmount), amountNumber);
+        tr.className = 'ranking-stock-row';
+        tr.onclick = (event) => {
+          if (event.target.closest('.ranking-heart')) return;
+          panel.dispatchEvent(
+            new CustomEvent('ranking-detail', {
+              detail: {
+                market,
+                name: row.name ?? row.symbol,
+                symbol: row.symbol,
+                price: money(price),
+                change: percent(change),
+                marketCap: money(shares > 0 && price > 0 ? shares * price : NaN),
+                industry: tr.lastElementChild.textContent,
+              },
+            }),
+          );
+        };
         const favorite = tr.insertCell();
         favorite.append(heart(market, row));
         [
@@ -119,7 +136,8 @@
         ].forEach((value, index) => {
           const cell = tr.insertCell();
           if (index === 1) {
-            const name = document.createElement('span');
+            const name = document.createElement('button');
+            name.type = 'button';
             name.className = 'ranking-name';
             name.title = value;
             const label = document.createElement('span');
