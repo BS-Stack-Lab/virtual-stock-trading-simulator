@@ -57,9 +57,12 @@
           <div class="detail-price-line">
             <strong id="detail-price"></strong><b id="detail-change"></b>
           </div>
+        </div>
+        <dl id="detail-statistics" aria-label="종목 시세 요약"></dl>
+        <div class="detail-navigation">
+          <span>차트 · 호가</span>
           <button id="detail-back" type="button">← 종목 둘러보기</button>
         </div>
-        <dl id="detail-statistics" aria-label="최근 분봉"></dl>
       </div>
       <section id="detail-quotes" hidden>
         <h2 class="detail-panel-title"><span>호가</span></h2>
@@ -244,7 +247,7 @@
       </section>
       <aside id="right-pane" aria-label="투자 사이드바">
         <div id="right-content">
-          <h2 id="right-title">내 투자</h2>
+          <div id="right-heading"><h2 id="right-title">내 투자</h2></div>
           <div id="right-summary">
             <small>가상 계좌</small><strong id="right-cash"></strong
             ><button id="right-trade">가상 주문 열기</button>
