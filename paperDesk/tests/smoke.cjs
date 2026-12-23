@@ -151,10 +151,10 @@ async function run() {
     assert.match(await text('#detail-price'), /^\$/);
     assert.ok(await page.locator('#ticket').isVisible());
     assert.ok(await page.locator('#portfolio').isVisible());
-    assert.equal(await page.locator('#toggle-rail').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('#toggle-rail').getAttribute('aria-expanded'), 'true');
     await page.screenshot({ path: path.join(profile, 'detail.png'), scale: 'css' });
     await click('#toggle-rail');
-    assert.equal(await page.locator('#toggle-rail').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#toggle-rail').getAttribute('aria-expanded'), 'false');
     await click('#detail-back');
     const catalogRow = page.locator('[data-ticker="AAPL"]');
     await catalogRow.hover();
@@ -281,7 +281,12 @@ async function run() {
             result: target.searchParams
               .get('symbols')
               .split(',')
-              .map((symbol) => ({ symbol, currency: 'USD', sharesOutstanding: '1000' })),
+              .map((symbol) => ({
+                symbol,
+                currency: symbol === '005930' ? 'KRW' : 'USD',
+                name: target.searchParams.get('symbols') === '005930' ? '삼성전자' : undefined,
+                sharesOutstanding: '1000',
+              })),
           });
         if (target.pathname === '/api/v1/prices')
           return Response.json({
@@ -377,6 +382,12 @@ async function run() {
     await page.locator('[data-industry="KR:005930"]').filter({ hasText: '금융' }).waitFor();
     await page.locator('.ranking-name').filter({ hasText: '005930' }).press('Enter');
     assert.match(await text('#detail-symbol'), /005930.*KRW/);
+    await page
+      .locator('#detail-name')
+      .getByText('삼성전자', { exact: true })
+      .or(page.locator('#detail-name').filter({ hasText: /^삼성전자$/ }))
+      .waitFor();
+    assert.equal(await page.locator('#right-content').isVisible(), true);
     await page.locator('#detail-prices').waitFor();
     await page.locator('#detail-averages').waitFor();
     await page.locator('#toss-depth').getByText('100,000원', { exact: true }).waitFor();

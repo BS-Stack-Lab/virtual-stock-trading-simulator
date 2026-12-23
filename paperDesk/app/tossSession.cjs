@@ -489,9 +489,22 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             !source ||
             !/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(input?.symbol ?? '') ||
             !['KRW', 'USD'].includes(input?.currency) ||
-            !['1d', '1m', 'book'].includes(input?.kind)
+            !['1d', '1m', 'book', 'stock'].includes(input?.kind)
           )
             throw Error('DATA_UNAVAILABLE');
+          if (input.kind === 'stock') {
+            const stocks = await source.stocks([input.symbol]);
+            if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
+            const item =
+              Array.isArray(stocks) &&
+              stocks.find(
+                (stock) => stock.symbol === input.symbol && stock.currency === input.currency,
+              );
+            return {
+              name: typeof item?.name === 'string' ? item.name.trim() : null,
+              shares: Number(item?.sharesOutstanding),
+            };
+          }
           const result =
             input.kind === 'book'
               ? await source.orderbook(input.symbol)
