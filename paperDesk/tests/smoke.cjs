@@ -140,7 +140,7 @@ async function run() {
     await page.waitForFunction(() => document.querySelector('#pendingCount').textContent === '0');
     await fill('#search', '애플');
     await click('[data-ticker="AAPL"]');
-    await click('#interval button:last-child');
+    await click('#interval button:nth-child(3)');
     await click('#style button:last-child');
     assert.equal(await text('#detail-name'), '애플');
     assert.ok(await page.locator('#detail-quotes').isVisible());
@@ -290,16 +290,27 @@ async function run() {
               .split(',')
               .map((symbol) => ({ symbol, currency: 'USD', lastPrice: '101' })),
           });
+        const domestic = target.searchParams.get('symbol') === '005930';
+        if (target.pathname === '/api/v1/orderbook')
+          return Response.json({
+            result: {
+              timestamp: new Date(at).toISOString(),
+              currency: domestic ? 'KRW' : 'USD',
+              asks: [{ price: domestic ? '100000' : '101', volume: '12' }],
+              bids: [{ price: domestic ? '99900' : '100', volume: '20' }],
+            },
+          });
         if (target.pathname !== '/api/v1/candles' || options.method !== 'GET')
           throw Error('unexpected endpoint');
-        const candles = [0, 1, 2].map((i) => ({
-          timestamp: new Date(at - i * 60000).toISOString(),
+        const daily = target.searchParams.get('interval') === '1d';
+        const candles = Array.from({ length: daily ? 125 : 3 }, (_, i) => ({
+          timestamp: new Date(at - i * (daily ? 86400000 : 60000)).toISOString(),
           openPrice: '100.25',
           highPrice: '103',
           lowPrice: '99',
           closePrice: '101',
           volume: '12',
-          currency: 'USD',
+          currency: domestic ? 'KRW' : 'USD',
         }));
         return new Response(JSON.stringify({ result: { candles, nextBefore: null } }));
       };
@@ -366,12 +377,17 @@ async function run() {
     await page.locator('[data-industry="KR:005930"]').filter({ hasText: '금융' }).waitFor();
     await page.locator('.ranking-name').filter({ hasText: '005930' }).press('Enter');
     assert.match(await text('#detail-symbol'), /005930.*KRW/);
-    assert.equal(await page.locator('#ranking-quote-detail').isVisible(), true);
+    await page.locator('#detail-prices').waitFor();
+    await page.locator('#detail-averages').waitFor();
+    await page.locator('#toss-depth').getByText('100,000원', { exact: true }).waitFor();
+    assert.equal(await page.locator('#detail-order-unavailable').isVisible(), true);
     assert.equal(await page.locator('#ticket').isVisible(), false);
     await click('#detail-back');
     await page.locator('.ranking-name').filter({ hasText: 'AAAP' }).click();
     await page.locator('#detail-symbol').filter({ hasText: 'AAAP' }).waitFor();
-    assert.equal(await page.locator('#ranking-quote-detail').isVisible(), false);
+    await page.locator('#detail-averages').waitFor();
+    await page.locator('#toss-depth').waitFor();
+    assert.equal(await page.locator('#ticket').isVisible(), true);
     await click('#detail-back');
     await click('[data-favorite="KR:005930"]');
     await page.waitForSelector('[data-favorite="KR:005930"][aria-pressed="true"]');
@@ -454,6 +470,7 @@ async function run() {
             ? method === 'POST'
             : [
                 '/api/v1/candles',
+                '/api/v1/orderbook',
                 '/api/v1/prices',
                 '/api/v1/stocks',
                 '/api/v1/stocks/all',

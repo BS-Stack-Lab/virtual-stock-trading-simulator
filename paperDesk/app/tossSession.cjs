@@ -481,6 +481,24 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             })),
           };
         }),
+      'market:detail': (input) =>
+        external(async () => {
+          const source = client;
+          if (
+            !live ||
+            !source ||
+            !/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(input?.symbol ?? '') ||
+            !['KRW', 'USD'].includes(input?.currency) ||
+            !['1d', '1m', 'book'].includes(input?.kind)
+          )
+            throw Error('DATA_UNAVAILABLE');
+          const result =
+            input.kind === 'book'
+              ? await source.orderbook(input.symbol)
+              : await source.candles(input.symbol, undefined, 200, input.kind, input.currency);
+          if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
+          return result;
+        }),
       'market:candles': (input) =>
         external(async () => {
           if (

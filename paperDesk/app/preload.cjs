@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('desk', {
   rankings: (query) => ipcRenderer.invoke('market:rankings', query),
   marketKey: (data) => ipcRenderer.invoke('market:key', data),
   marketConnect: (data) => ipcRenderer.invoke('market:connect', data),
+  detail: (data) => ipcRenderer.invoke('market:detail', data),
   candles: (data) => ipcRenderer.invoke('market:candles', data),
   submitPaper: (data) => ipcRenderer.invoke('paper:submit', data),
   cancelPaper: (data) => ipcRenderer.invoke('paper:cancel', data),
