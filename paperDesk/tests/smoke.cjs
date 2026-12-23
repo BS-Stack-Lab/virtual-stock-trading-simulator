@@ -364,6 +364,15 @@ async function run() {
     await page.waitForSelector('[data-favorite="KR:005930"]');
     await page.waitForSelector('[data-favorite="US:AAAP"]');
     await page.locator('[data-industry="KR:005930"]').filter({ hasText: '금융' }).waitFor();
+    await page.locator('.ranking-name').filter({ hasText: '005930' }).press('Enter');
+    assert.match(await text('#detail-symbol'), /005930.*KRW/);
+    assert.equal(await page.locator('#ranking-quote-detail').isVisible(), true);
+    assert.equal(await page.locator('#ticket').isVisible(), false);
+    await click('#detail-back');
+    await page.locator('.ranking-name').filter({ hasText: 'AAAP' }).click();
+    await page.locator('#detail-symbol').filter({ hasText: 'AAAP' }).waitFor();
+    assert.equal(await page.locator('#ranking-quote-detail').isVisible(), false);
+    await click('#detail-back');
     await click('[data-favorite="KR:005930"]');
     await page.waitForSelector('[data-favorite="KR:005930"][aria-pressed="true"]');
     await page.locator('.ranking-favorite-item').filter({ hasText: '005930' }).waitFor();
@@ -377,7 +386,7 @@ async function run() {
     await page.waitForSelector('[data-favorite="KR:005930"][aria-pressed="true"]');
     await page.locator('select[name="duration"]').selectOption('1y');
     await page.waitForSelector('[data-favorite="KR:005930"]');
-    await page.getByText('거래량', { exact: true }).click();
+    await page.locator('#ranking-filters').getByText('거래량', { exact: true }).click();
     assert.equal(await text('#ranking-metric'), '거래량 순');
     await page.waitForSelector('[data-favorite="KR:005930"]');
     assert.match(await text('#ranking-rows'), /246주/);
