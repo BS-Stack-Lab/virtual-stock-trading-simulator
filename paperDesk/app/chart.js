@@ -24,7 +24,7 @@ function aggregate(bars, interval) {
   }
   return groups;
 }
-window.drawChart = function (stock, interval, isLine, cursor, num) {
+window.drawChart = function (stock, interval, isLine, cursor, num, isDomestic) {
   const canvas = document.querySelector('canvas');
   const c = canvas.getContext('2d');
   const w = canvas.clientWidth,
@@ -36,7 +36,33 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
   c.scale(scale, scale);
   c.font = '12px Pretendard, -apple-system, "Segoe UI", sans-serif';
   const right = w - 63;
-  const bars = aggregate(stock.bars, interval).slice(-Math.floor(right / 8));
+  const daily = interval === 0;
+  const source = daily ? stock.bars : aggregate(stock.bars, interval);
+  const bars = source.slice(-Math.floor(right / 8));
+  const offset = source.length - bars.length;
+  const averages =
+    daily && !isLine
+      ? [5, 20, 60, 120].map((period) => {
+          let sum = 0;
+          return source
+            .map((bar, i) => {
+              sum += bar.close;
+              if (i >= period) sum -= source[i - period].close;
+              return i >= period - 1 ? sum / period : null;
+            })
+            .slice(offset);
+        })
+      : [];
+  const date = isDomestic
+    ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
+    : day;
+  const hour = isDomestic
+    ? new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Seoul',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : et;
   const text = document.querySelector('#ohlc');
   const stamp = document.querySelector('#barTime');
   stamp.textContent = stock.history;
@@ -49,8 +75,9 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
   }
   const top = 19,
     bottom = h * 0.72;
-  const min = Math.min(...bars.map((b) => b.low)),
-    max = Math.max(...bars.map((b) => b.high));
+  const visibleAverages = averages.flat().filter(Number.isFinite);
+  const min = Math.min(...bars.map((b) => b.low), ...visibleAverages),
+    max = Math.max(...bars.map((b) => b.high), ...visibleAverages);
   const range = Math.max(200, max - min);
   const volume = Math.max(1, ...bars.map((b) => b.volume));
   const dx = right / Math.max(16, bars.length);
@@ -94,7 +121,7 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
     if (i % Math.max(1, Math.ceil(bars.length / 5)) === 0) {
       c.fillStyle = '#6b7684';
       c.textAlign = i ? 'center' : 'left';
-      const label = et.format(b.time);
+      const label = (daily ? date : hour).format(b.time);
       const width = c.measureText(label).width;
       const left = x(i) - (i ? width / 2 : 0);
       if (left >= lastLabelRight + 8) {
@@ -117,6 +144,13 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
     c.fillStyle = gradient;
     c.fill();
   }
+  averages.forEach((series, index) => {
+    const color = ['#179b69', '#f04452', '#e88312', '#9445bf'][index];
+    for (let i = 1; i < series.length; i++) {
+      if (series[i - 1] !== null && series[i] !== null)
+        line(x(i - 1), y(series[i - 1]), x(i), y(series[i]), color, 1.25);
+    }
+  });
   c.setLineDash([3, 3]);
   line(0, lastY, right, lastY, color(last) + 'ab');
   c.fillStyle = color(last);
@@ -132,7 +166,8 @@ window.drawChart = function (stock, interval, isLine, cursor, num) {
     line(x(index), 0, x(index), h - 21, '#7c8ca2');
     line(0, cursor.y, right, cursor.y, '#7c8ca2');
   }
-  stamp.textContent = day.format(b.time) + ' ' + et.format(b.time) + ' ET';
+  stamp.textContent =
+    date.format(b.time) + (daily ? '' : ' ' + hour.format(b.time) + (isDomestic ? ' KST' : ' ET'));
   text.innerHTML = ['시', '고', '저', '종', '거래량']
     .map(
       (label, i) =>

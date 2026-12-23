@@ -49,7 +49,7 @@ const CLOSE = OPEN + 390 * MINUTE;
 const SOURCE = 'toss-candle-fixture';
 const zoned = (text) => typeof text === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(text);
 
-function parseCandles(result) {
+function parseCandles(result, currency = 'USD', interval = '1m') {
   if (!Array.isArray(result?.candles)) throw Error('DATA_UNAVAILABLE');
   const bars = new Map();
   for (const row of result.candles) {
@@ -62,11 +62,14 @@ function parseCandles(result) {
     );
     const volume = Number(row.volume);
     if (
-      row.currency !== 'USD' ||
+      row.currency !== currency ||
       !Number.isSafeInteger(end) ||
       end % MINUTE ||
       ![open, high, low, close].every(
-        (n) => Number.isSafeInteger(n) && n > 0 && n <= 10000000000,
+        (n) =>
+          Number.isSafeInteger(n) &&
+          n > 0 &&
+          n <= (currency === 'KRW' ? 1000000000000 : 10000000000),
       ) ||
       !Number.isSafeInteger(volume) ||
       volume < 0 ||
@@ -74,7 +77,8 @@ function parseCandles(result) {
       high < Math.max(open, close)
     )
       throw Error('DATA_UNAVAILABLE');
-    bars.set(end - MINUTE, { time: end - MINUTE, end, open, high, low, close, volume });
+    const time = interval === '1m' ? end - MINUTE : end;
+    bars.set(time, { time, end, open, high, low, close, volume });
   }
   return [...bars.values()].sort((a, b) => a.time - b.time);
 }
@@ -138,10 +142,10 @@ function createClient(
       });
     return issuing;
   }
-  async function candles(symbol, before, count) {
+  async function candles(symbol, before, count, interval = '1m', currency = 'USD') {
     const query = new URLSearchParams({
       symbol,
-      interval: '1m',
+      interval,
       count: String(count),
       adjusted: 'false',
     });
@@ -152,7 +156,7 @@ function createClient(
         key,
         (async () => {
           const result = await read(key);
-          const bars = parseCandles(result);
+          const bars = parseCandles(result, currency, interval);
           const cursor = result.nextBefore;
           const nextBefore =
             zoned(cursor) &&
@@ -195,6 +199,7 @@ function createClient(
   return {
     authenticate,
     candles,
+    orderbook: (symbol) => read('/api/v1/orderbook', { symbol }),
     sectors: () => read('/api/v1/sectors'),
     sectorStocks: (id, marketCountry = 'US') =>
       read('/api/v1/sectors/' + encodeURIComponent(id) + '/stocks', { marketCountry }),
@@ -268,7 +273,12 @@ function liveTransport(signal, fetcher = fetch) {
       ((url.pathname === '/oauth2/token' && !url.search && options.method === 'POST') ||
         (url.pathname === '/api/v1/candles' &&
           options.method === 'GET' &&
-          url.searchParams.get('interval') === '1m') ||
+          ['1m', '1d'].includes(url.searchParams.get('interval')) &&
+          /^[A-Z0-9.-]{1,20}$/.test(url.searchParams.get('symbol') ?? '')) ||
+        (url.pathname === '/api/v1/orderbook' &&
+          options.method === 'GET' &&
+          url.searchParams.size === 1 &&
+          /^[A-Z0-9.-]{1,20}$/.test(url.searchParams.get('symbol') ?? '')) ||
         (options.method === 'GET' &&
           (((url.pathname === '/api/v1/prices' || url.pathname === '/api/v1/stocks') &&
             /^[A-Z0-9.-]+(?:,[A-Z0-9.-]+){0,199}$/.test(url.searchParams.get('symbols') ?? '')) ||

@@ -1321,19 +1321,6 @@ main {
   margin: 0;
   text-align: right;
 }
-#workspace.symbol-detail {
-  grid-template-columns:
-    minmax(260px, 1.26fr) minmax(150px, 0.62fr) minmax(220px, 0.85fr) minmax(190px, 0.85fr)
-    minmax(250px, 0.85fr);
-  grid-template-rows: 64px minmax(0, 1fr);
-  grid-template-areas: 'heading heading heading heading side' 'market quotes ticket portfolio side';
-  overflow-x: auto;
-}
-#workspace.symbol-detail.rail-collapsed {
-  grid-template-columns:
-    minmax(260px, 1.26fr) minmax(150px, 0.62fr) minmax(220px, 0.85fr) minmax(190px, 0.85fr)
-    60px;
-}
 #workspace.symbol-detail #portfolio,
 #workspace.symbol-detail #ticket {
   padding: 12px;
@@ -2077,25 +2064,17 @@ header #filter input {
   line-height: 16px;
 }
 
-#ranking-quote-detail {
-  grid-area: quotes;
-  padding: 16px;
-}
-
-#workspace.ranking-quote-detail :is(#market, #ticket, #portfolio) {
-  display: none;
-}
-
 #market > .detail-panel-title {
   display: none;
 }
-#workspace.symbol-detail:not(.ranking-quote-detail) {
+#workspace.symbol-detail {
   grid-template-columns: minmax(360px, 736fr) minmax(180px, 395fr) minmax(230px, 379fr) 60px;
   grid-template-rows: auto minmax(325px, 1fr) minmax(230px, 1fr);
   grid-template-areas: 'heading heading heading side' 'market quotes ticket side' 'prices quotes ticket side';
   gap: 12px;
+  overflow-x: auto;
 }
-#workspace.symbol-detail:not(.ranking-quote-detail):not(.rail-collapsed) {
+#workspace.symbol-detail:not(.rail-collapsed) {
   grid-template-columns: minmax(360px, 736fr) minmax(180px, 395fr) minmax(230px, 379fr) minmax(
       230px,
       310fr
@@ -2242,20 +2221,49 @@ header #filter input {
     grid-template-columns: repeat(2, auto auto);
   }
 }
-#workspace.symbol-detail.ranking-quote-detail {
-  grid-template-columns: minmax(0, 1fr) 60px;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas: 'heading side' 'quotes side';
+
+#detail-averages {
+  align-self: center;
+  margin-inline: 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
-#workspace.symbol-detail.ranking-quote-detail:not(.rail-collapsed) {
-  grid-template-columns: minmax(0, 1fr) minmax(230px, 310px);
+#detail-averages b {
+  margin-inline-start: 3px;
 }
-#ranking-quote-detail dl {
-  display: grid;
-  grid-template-columns: max-content max-content;
-  gap: 10px 18px;
+#detail-averages b:nth-of-type(1) {
+  color: #179b69;
 }
-#ranking-quote-detail dd {
-  margin: 0;
+#detail-averages b:nth-of-type(2) {
+  color: #f04452;
+}
+#detail-averages b:nth-of-type(3) {
+  color: #e88312;
+}
+#detail-averages b:nth-of-type(4) {
+  color: #9445bf;
+}
+#toss-depth {
+  width: 100%;
+}
+#toss-depth table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#toss-depth :is(th, td) {
   text-align: right;
+  padding: 6px 14px;
+  border-bottom: 1px solid #e6e9ee;
+}
+#toss-depth :is(th, td):first-child {
+  text-align: left;
+}
+#detail-order-unavailable {
+  padding: 0 16px;
+}
+
+.detail-quote-body:has(#toss-depth:not([hidden])) {
+  align-content: start;
+  overflow: auto;
 }

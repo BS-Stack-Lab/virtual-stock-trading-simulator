@@ -191,6 +191,7 @@ function maximum() {
     : state.funds.shares;
 }
 function renderOrder() {
+  if (detailOpen && rankingQuoteDetail) return;
   const b = stock.book;
   const toss = state.mode === 'toss';
   $('depth').hidden = toss;
@@ -223,11 +224,37 @@ function renderOrder() {
   $('submit').className = isBuy ? '' : 'sell';
   $('submit').disabled = (!toss && !b) || state.failed || (toss && !state.toss.canTrade);
 }
+function detailMoney(value) {
+  if (!Number.isFinite(value)) return '—';
+  return rankingQuoteDetail?.market === 'KR'
+    ? wonFormat.format(value / 10000) + '원'
+    : money(value);
+}
+function detailBars() {
+  return interval === 0
+    ? (detailData?.daily ?? [])
+    : rankingQuoteDetail
+      ? (detailData?.minute ?? [])
+      : stock.bars;
+}
 function chart() {
-  if (stock)
-    window.drawChart(stock, interval, isLine, cursor, (value) =>
-      currency === 'KRW' && validRate(exchangeRate) ? money(value) : (value / 10000).toFixed(2),
-    );
+  if (!stock) return;
+  const bars = detailOpen ? detailBars() : stock.bars;
+  const daily = detailOpen && interval === 0;
+  $('detail-averages').hidden = !daily || bars.length < 5 || isLine;
+  window.drawChart(
+    { ...stock, bars, history: daily ? '토스증권 일봉' : stock.history },
+    daily ? 0 : interval || 1,
+    isLine,
+    cursor,
+    (value) =>
+      rankingQuoteDetail?.market === 'KR'
+        ? wonFormat.format(value / 10000)
+        : currency === 'KRW' && validRate(exchangeRate)
+          ? money(value)
+          : (value / 10000).toFixed(2),
+    rankingQuoteDetail?.market === 'KR',
+  );
 }
 function suggest(value) {
   $('limit').value = value ? value / 10000 : '';
@@ -254,6 +281,7 @@ function render(next) {
     ),
   );
   stock = state.stocks.find((s) => s.symbol === state.selected);
+  if (sourceChanged && detailOpen) showDetail(false);
   if (reset) {
     $('qty').value = 1;
     suggest(isLimit ? (isBuy ? stock.book?.ask : stock.book?.bid) : null);
@@ -498,8 +526,11 @@ toggle('tabs', (i) => {
   renderPortfolio();
 });
 toggle('interval', (i) => {
-  interval = [1, 5, 15][i];
+  interval = [1, 5, 15, 0][i];
+  cursor = null;
   chart();
+  renderDetail();
+  if (rankingQuoteDetail && interval && !detailData?.minute) loadDetailMinute();
 });
 toggle('style', (i) => {
   isLine = !!i;
@@ -783,8 +814,10 @@ const panelNames = {
 function renderRight() {
   if (!state) return;
   $('right-title').textContent = panelNames[rightPanel];
-  $('portfolio').hidden = !detailOpen && railCollapsed;
-  $('ticket').hidden = !detailOpen && (railCollapsed || rightPanel !== 'order');
+  $('portfolio').hidden = detailOpen ? Boolean(rankingQuoteDetail) : railCollapsed;
+  $('ticket').hidden = detailOpen
+    ? Boolean(rankingQuoteDetail)
+    : railCollapsed || rightPanel !== 'order';
   $('right-content').hidden = railCollapsed || rightPanel === 'order';
   $('right-summary').hidden = rightPanel !== 'invest';
   $('right-cash').textContent = money(state.account.cash);
@@ -941,55 +974,152 @@ function setRailCollapsed(value) {
 }
 
 let rankingQuoteDetail;
-
-$('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
-  if (detail.market === 'US') {
-    const error = await action('browse', detail.symbol.replace('.', '/'));
-    if (!error) {
-      rankingQuoteDetail = undefined;
-      showDetail(true);
-      return;
-    }
-  }
-  rankingQuoteDetail = detail;
-  showDetail(true);
+let detailData;
+let detailNavigation = 0;
+const detailDate = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short' });
+const detailKoreaTime = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  timeStyle: 'medium',
 });
 
+function requestDetail(data, kind) {
+  return window.desk.detail({ symbol: data.symbol, currency: data.currency, kind }).then(
+    (result) => result.data,
+    () => null,
+  );
+}
+async function loadDetailMinute() {
+  const data = detailData;
+  if (!data || data.minutePending) return;
+  data.minutePending = true;
+  try {
+    data.minute = (await requestDetail(data, '1m'))?.bars ?? [];
+    if (detailData === data) {
+      chart();
+      renderDetail();
+    }
+  } finally {
+    data.minutePending = false;
+  }
+}
+function openDetailData() {
+  const row = rankingQuoteDetail;
+  const data = {
+    symbol: row?.symbol ?? stock.symbol.replace('/', '.'),
+    currency: row?.market === 'KR' ? 'KRW' : 'USD',
+  };
+  detailData = data;
+  for (const [kind, key] of [
+    ['1d', 'daily'],
+    ['book', 'book'],
+  ]) {
+    void requestDetail(data, kind)
+      .then((result) => {
+        if (detailData !== data || !state.toss?.live) return;
+        data[key] = kind === '1d' ? (result?.bars ?? []) : (result ?? null);
+        renderDetail();
+        chart();
+      })
+      .catch(() => {
+        if (detailData !== data) return;
+        data[key] = kind === '1d' ? [] : null;
+        renderDetail();
+      });
+  }
+}
+$('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
+  const navigation = ++detailNavigation;
+  const canTrade =
+    detail.market === 'US' && !(await action('browse', detail.symbol.replace('.', '/')));
+  if (navigation !== detailNavigation) return;
+  rankingQuoteDetail = canTrade ? undefined : detail;
+  showDetail(true);
+});
 function renderDetail() {
   if (!detailOpen || !state) return;
-  if (rankingQuoteDetail) {
-    const { market, name, symbol, price, change, marketCap, industry } = rankingQuoteDetail;
-    $('detail-name').textContent = name;
-    $('detail-symbol').textContent = symbol + (market === 'KR' ? ' · 국내 · KRW' : ' · 미국 · USD');
-    $('detail-price').textContent = price;
-    $('detail-change').textContent = '';
-    $('ranking-quote-change').textContent = change;
-    $('ranking-quote-cap').textContent = marketCap;
-    $('ranking-quote-industry').textContent = industry;
-    return;
+  const row = rankingQuoteDetail;
+  const bars = detailBars();
+  const daily = interval === 0;
+  const isDomestic = row?.market === 'KR';
+  $('detail-name').textContent = row?.name ?? stock.name;
+  $('detail-symbol').textContent = row
+    ? row.symbol + (isDomestic ? ' · 국내 · KRW' : ' · 미국 · USD')
+    : stock.symbol + ' · ' + stock.exchange + ' · USD';
+  $('detail-price').textContent = row?.price ?? money(price(stock));
+  $('detail-change').textContent = row?.change ?? rate(stock.rate);
+  $('detail-change').className = row ? tone(parseFloat(row.change)) : tone(stock.rate);
+  const book = detailData?.book;
+  const hasBook =
+    book?.currency === detailData?.currency && (book?.asks?.length || book?.bids?.length);
+  $('toss-depth').hidden = !hasBook;
+  $('depth').hidden = Boolean(row) || !stock.book || Boolean(hasBook);
+  if (hasBook) {
+    const levels = (side) =>
+      Array.isArray(book[side])
+        ? book[side]
+            .slice(0, 10)
+            .filter(
+              ({ price, volume }) =>
+                Number(price) > 0 && Number.isSafeInteger(Number(volume)) && Number(volume) >= 0,
+            )
+        : [];
+    const priceRows = (side, label) =>
+      levels(side)
+        .map(
+          ({ price, volume }) =>
+            '<tr><td>' +
+            label +
+            '</td><td>' +
+            detailMoney(Number(price) * 10000) +
+            '</td><td>' +
+            Number(volume).toLocaleString() +
+            '</td></tr>',
+        )
+        .join('');
+    updateHTML(
+      'toss-depth',
+      '<table aria-label="토스증권 호가"><thead><tr><th>구분</th><th>가격</th><th>수량</th></tr></thead><tbody>' +
+        priceRows('asks', '매도') +
+        priceRows('bids', '매수') +
+        '</tbody></table>',
+    );
   }
-  $('detail-name').textContent = stock.name;
-  $('detail-symbol').textContent = stock.symbol + ' · ' + stock.exchange + ' · USD';
-  $('detail-price').textContent = money(price(stock));
-  $('detail-change').textContent = rate(stock.rate);
-  $('detail-change').className = tone(stock.rate);
-  $('quote-source').textContent = stock.book
-    ? '최우선 매수·매도 호가'
-    : state.mode === 'toss'
-      ? '토스증권 분봉 시세 · 호가 미제공'
-      : '호가 수신 대기 중';
-  const bar = stock.bars.at(-1);
+  const bookTime = Date.parse(book?.timestamp);
+  $('quote-source').textContent = hasBook
+    ? '토스증권 조회 호가' +
+      (Number.isFinite(bookTime) ? ' · ' + detailKoreaTime.format(bookTime) + ' KST' : '')
+    : stock.book && !row
+      ? '최우선 매수·매도 호가'
+      : detailData?.book === null
+        ? '조회 가능한 호가가 없어요.'
+        : '호가 수신 대기 중';
+  $('detail-period').textContent = daily ? '일별' : '최근 분봉';
+  $('detail-time-label').textContent = daily ? '날짜' : isDomestic ? '시간 (KST)' : '시간 (ET)';
+  $('detail-statistics').setAttribute('aria-label', daily ? '최근 일봉' : '최근 분봉');
+  const bar = bars.at(-1);
   const stats = $('detail-statistics');
   const rows = [
-    ['시가', money(bar?.open)],
-    ['고가', money(bar?.high)],
-    ['저가', money(bar?.low)],
-    ['종가', money(bar?.close)],
+    ['시가', detailMoney(bar?.open)],
+    ['고가', detailMoney(bar?.high)],
+    ['저가', detailMoney(bar?.low)],
+    ['종가', detailMoney(bar?.close)],
     ['거래량', bar?.volume?.toLocaleString() ?? '—'],
   ];
   const text = rows.map(([key, value]) => '<dt>' + key + '</dt><dd>' + value + '</dd>').join('');
   updateHTML(stats.id, text);
-  const recentBars = stock.bars.slice(-12).reverse();
+  if (row) {
+    for (const [label, value] of [
+      ['시가총액', row.marketCap],
+      ['산업', row.industry],
+    ]) {
+      const term = document.createElement('dt');
+      const definition = document.createElement('dd');
+      term.textContent = label;
+      definition.textContent = value;
+      stats.append(term, definition);
+    }
+  }
+  const recentBars = bars.slice(-12).reverse();
   $('detail-price-empty').hidden = recentBars.length > 0;
   updateHTML(
     'detail-price-rows',
@@ -999,7 +1129,7 @@ function renderDetail() {
         const change = previous > 0 ? (item.close / previous - 1) * 100 : NaN;
         return (
           '<tr><td>' +
-          money(item.close) +
+          detailMoney(item.close) +
           '</td><td class="' +
           tone(change) +
           '">' +
@@ -1007,7 +1137,7 @@ function renderDetail() {
           '</td><td>' +
           (item.volume?.toLocaleString() ?? '—') +
           '</td><td>' +
-          time.format(item.end) +
+          (daily ? detailDate : isDomestic ? detailKoreaTime : time).format(item.end) +
           '</td></tr>'
         );
       })
@@ -1017,32 +1147,51 @@ function renderDetail() {
   $('detail-holdings').textContent = holding
     ? holding.shares.toLocaleString() + '주 · 평균 ' + money(holding.cost / holding.shares)
     : '이 가상 계좌에 보유 주식이 없어요.';
-  $('depth').hidden = !stock.book;
+  $('detail-holdings').hidden = Boolean(row);
 }
 
 function showDetail(value) {
   detailOpen = value;
-  if (!value) rankingQuoteDetail = undefined;
-  const quoteOnly = value && Boolean(rankingQuoteDetail);
-  $('workspace').classList.toggle('ranking-quote-detail', quoteOnly);
+  detailData = undefined;
+  if (!value) {
+    detailNavigation++;
+    rankingQuoteDetail = undefined;
+  }
+  const useDaily = value && state.toss?.live;
+  $('detail-daily').hidden = !useDaily;
+  interval = useDaily ? 0 : 1;
+  cursor = null;
+  [...$('interval').querySelectorAll('button')].forEach((button, i) =>
+    button.classList.toggle('active', i === (useDaily ? 3 : 0)),
+  );
   $('workspace').classList.toggle('symbol-detail', value);
-  $('ranking-quote-detail').hidden = !quoteOnly;
-  $('detail-heading').hidden = !value;
-  $('detail-quotes').hidden = !value || quoteOnly;
-  $('detail-statistics').hidden = !value || quoteOnly;
-  $('detail-actions').hidden = !value || quoteOnly;
-  $('detail-prices').hidden = !value || quoteOnly;
-  $('detail-order-stack').hidden = !value || quoteOnly;
+  for (const id of [
+    'detail-heading',
+    'detail-quotes',
+    'detail-statistics',
+    'detail-actions',
+    'detail-prices',
+    'detail-order-stack',
+  ])
+    $(id).hidden = !value;
+  $('detail-order-unavailable').hidden = !value || !rankingQuoteDetail;
   $('watch').hidden = value;
   $('market').hidden = !value;
   if (value) {
     $('detail-order-stack').append($('ticket'), $('portfolio'));
+    $('ticket').hidden = Boolean(rankingQuoteDetail);
+    $('portfolio').hidden = Boolean(rankingQuoteDetail);
+    if (useDaily) openDetailData();
     $('detail-actions').append($('remove'));
     $('detail-depth').append($('depth'));
+    $('remove').hidden = Boolean(rankingQuoteDetail);
     setRailCollapsed(true);
     renderOrder();
     renderDetail();
   } else {
+    $('ticket').hidden = false;
+    $('portfolio').hidden = false;
+    $('remove').hidden = false;
     $('name').after($('remove'));
     ticketAnchor.after($('ticket'));
     portfolioAnchor.after($('portfolio'));
