@@ -2081,10 +2081,181 @@ header #filter input {
   grid-area: quotes;
   padding: 16px;
 }
-#workspace.ranking-quote-detail {
-  grid-template-columns: minmax(0, 1fr) 60px;
-  grid-template-areas: 'heading side' 'quotes side';
-}
+
 #workspace.ranking-quote-detail :is(#market, #ticket, #portfolio) {
   display: none;
+}
+
+#market > .detail-panel-title {
+  display: none;
+}
+#workspace.symbol-detail:not(.ranking-quote-detail) {
+  grid-template-columns: minmax(360px, 736fr) minmax(180px, 395fr) minmax(230px, 379fr) 60px;
+  grid-template-rows: auto minmax(325px, 1fr) minmax(230px, 1fr);
+  grid-template-areas: 'heading heading heading side' 'market quotes ticket side' 'prices quotes ticket side';
+  gap: 12px;
+}
+#workspace.symbol-detail:not(.ranking-quote-detail):not(.rail-collapsed) {
+  grid-template-columns: minmax(360px, 736fr) minmax(180px, 395fr) minmax(230px, 379fr) minmax(
+      230px,
+      310fr
+    );
+}
+#workspace.symbol-detail :is(#market, #detail-quotes, #detail-prices, #detail-order-stack) {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--grey50);
+}
+#workspace.symbol-detail #market,
+#workspace.symbol-detail #detail-quotes {
+  padding: 0;
+}
+#workspace.symbol-detail #market > .detail-panel-title {
+  display: flex;
+}
+#workspace.symbol-detail #market > .detail-chart-symbol {
+  display: none;
+}
+#workspace.symbol-detail #market > nav,
+#workspace.symbol-detail #market > #ohlc {
+  margin-inline: 12px;
+}
+#workspace.symbol-detail #plot {
+  min-height: 180px;
+  margin: 4px 8px 8px;
+  border-radius: 8px;
+  background: white;
+}
+#detail-heading {
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 4px 6px;
+}
+.detail-identity,
+.detail-price-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#detail-heading h1 {
+  font-size: 17px;
+}
+#detail-heading #detail-price {
+  margin-left: 0;
+  font-size: 21px;
+}
+#detail-back {
+  margin-top: 8px;
+}
+#detail-statistics:not([hidden]) {
+  grid-template-columns: repeat(5, auto auto);
+  align-items: center;
+  column-gap: 12px;
+}
+.detail-panel-title {
+  display: flex;
+  align-items: center;
+  min-height: 45px;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.detail-panel-title > span {
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--fill-neutral-weak);
+}
+#detail-quotes:not([hidden]),
+#detail-prices:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.detail-quote-body {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: min-content;
+  align-content: center;
+  padding: 12px;
+  text-align: center;
+}
+#detail-prices {
+  grid-area: prices;
+  overflow: hidden;
+}
+.detail-price-period {
+  margin: 8px 12px;
+  padding: 6px;
+  border-radius: 7px;
+  background: var(--fill-neutral-weak);
+  text-align: center;
+  font-weight: 600;
+}
+.detail-price-scroll {
+  overflow: auto;
+}
+.detail-price-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.detail-price-scroll :is(th, td) {
+  height: 36px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.detail-price-scroll th {
+  position: sticky;
+  top: 0;
+  background: var(--grey50);
+  color: var(--dim);
+}
+.detail-price-scroll :is(th, td):first-child {
+  text-align: left;
+}
+#detail-price-empty,
+#detail-holdings {
+  margin: 10px 12px;
+  color: var(--dim);
+}
+#detail-order-stack {
+  grid-area: ticket;
+  overflow: auto;
+}
+#workspace.symbol-detail #detail-order-stack :is(#ticket, #portfolio) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#detail-order-stack #ticket > h2 {
+  display: none;
+}
+#detail-order-stack #portfolio {
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 1040px) {
+  #detail-statistics:not([hidden]) {
+    grid-template-columns: repeat(2, auto auto);
+  }
+}
+#workspace.symbol-detail.ranking-quote-detail {
+  grid-template-columns: minmax(0, 1fr) 60px;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'heading side' 'quotes side';
+}
+#workspace.symbol-detail.ranking-quote-detail:not(.rail-collapsed) {
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 310px);
+}
+#ranking-quote-detail dl {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 10px 18px;
+}
+#ranking-quote-detail dd {
+  margin: 0;
+  text-align: right;
 }
