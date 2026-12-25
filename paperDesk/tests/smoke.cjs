@@ -397,8 +397,26 @@ async function run() {
     assert.equal(await page.locator('#right-content').isVisible(), true);
     await page.locator('#detail-prices').waitFor();
     await page.locator('#detail-averages').waitFor();
+    await click('#chart-settings summary');
+    await page.locator('#chart-bands').check();
+    await page.locator('#chart-bands-label').waitFor();
+    await page.locator('#chart-volume').uncheck();
+    assert.equal(await page.evaluate(() => localStorage.getItem('chart-volume')), 'false');
+    await page.locator('#chart-bands').uncheck();
+    await page.locator('#chart-volume').check();
+    await click('#chart-settings summary');
     await page.locator('#toss-depth').getByText('100,000원', { exact: true }).waitFor();
-    assert.match(await text('#detail-statistics'), /52주 범위\s+80원 – 103원/);
+    const range = page.locator('#detail-statistics .detail-range');
+    assert.deepEqual(await range.locator('span:not(.detail-range-track)').allTextContents(), [
+      '80원',
+      '103원',
+    ]);
+    const marker = range.getByRole('img', { name: /52주 범위에서 현재가/ });
+    assert.ok(await marker.isVisible());
+    assert.equal(
+      await marker.evaluate((track) => track.style.getPropertyValue('--range-position')),
+      '1',
+    );
     assert.equal(await page.locator('#detail-order-unavailable').isVisible(), true);
     assert.equal(await page.locator('#ticket').isVisible(), false);
     await click('#detail-back');

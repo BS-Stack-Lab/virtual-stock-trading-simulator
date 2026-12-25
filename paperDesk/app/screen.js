@@ -237,11 +237,31 @@ function detailBars() {
       ? (detailData?.minute ?? [])
       : stock.bars;
 }
+const chartOptions = ['chart-sma', 'chart-bands', 'chart-volume'];
+for (const id of chartOptions) {
+  const control = $(id);
+  const saved = localStorage.getItem(id);
+  if (saved !== null) control.checked = saved === 'true';
+  control.addEventListener('change', () => {
+    localStorage.setItem(id, String(control.checked));
+    chart();
+  });
+}
+$('chart-settings').addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  $('chart-settings').open = false;
+  $('chart-settings').querySelector('summary').focus();
+});
+
 function chart() {
   if (!stock) return;
   const bars = detailOpen ? detailBars() : stock.bars;
   const daily = detailOpen && interval === 0;
-  $('detail-averages').hidden = !daily || bars.length < 5 || isLine;
+  const showAverages = $('chart-sma').checked && daily && bars.length >= 5 && !isLine;
+  const showBands = $('chart-bands').checked;
+  $('detail-averages').hidden = !showAverages;
+  $('chart-bands-label').hidden = !showBands;
+
   window.drawChart(
     { ...stock, bars, history: daily ? '토스증권 일봉' : stock.history },
     daily ? 0 : interval || 1,
@@ -254,6 +274,7 @@ function chart() {
           ? money(value)
           : (value / 10000).toFixed(2),
     rankingQuoteDetail?.market === 'KR',
+    { showAverages, showBands, showVolume: $('chart-volume').checked },
   );
 }
 function suggest(value) {
@@ -1054,6 +1075,33 @@ $('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
   rankingQuoteDetail = canTrade ? undefined : detail;
   showDetail(true);
 });
+function renderAnnualRange(cell, range, current) {
+  const low = range?.low;
+  const high = range?.high;
+  if (![low, high].every(Number.isFinite) || high < low) return;
+  const lower = document.createElement('span');
+  const upper = document.createElement('span');
+  const track = document.createElement('span');
+  lower.textContent = detailMoney(low);
+  upper.textContent = detailMoney(high);
+  track.className = 'detail-range-track';
+  if (Number.isFinite(current)) {
+    const position =
+      high === low
+        ? current === low
+          ? 0.5
+          : Number(current > high)
+        : Math.min(1, Math.max(0, (current - low) / (high - low)));
+    track.style.setProperty('--range-position', String(position));
+    track.setAttribute('role', 'img');
+    track.setAttribute('aria-label', '52주 범위에서 현재가 ' + detailMoney(current));
+  } else {
+    track.setAttribute('aria-hidden', 'true');
+  }
+  cell.classList.add('detail-range');
+  cell.replaceChildren(lower, track, upper);
+}
+
 function renderDetail() {
   if (!detailOpen || !state) return;
   const row = rankingQuoteDetail;
@@ -1150,6 +1198,7 @@ function renderDetail() {
     const definition = document.createElement('dd');
     term.textContent = label;
     definition.textContent = value;
+    if (label === '52주 범위') renderAnnualRange(definition, annualRange, latest);
     fragment.lastChild.append(term, definition);
   }
   stats.replaceChildren(fragment);

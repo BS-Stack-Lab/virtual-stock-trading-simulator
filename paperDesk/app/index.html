@@ -230,7 +230,16 @@
               >이동평균선 <b>5</b> <b>20</b> <b>60</b> <b>120</b></span
             >
           </div>
+          <span id="chart-bands-label" hidden>볼린저 밴드 (20, 2)</span>
           <span id="barTime"></span>
+          <details id="chart-settings">
+            <summary>차트 설정</summary>
+            <fieldset aria-label="차트 지표">
+              <label><input type="checkbox" id="chart-sma" checked /> 일봉 이동평균선</label>
+              <label><input type="checkbox" id="chart-bands" /> 볼린저 밴드 (20, 2)</label>
+              <label><input type="checkbox" id="chart-volume" checked /> 거래량</label>
+            </fieldset>
+          </details>
           <div id="style" class="switch">
             <button class="active" title="캔들 차트">
               <svg viewBox="0 0 24 24">
