@@ -2269,6 +2269,29 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#detail-statistics .detail-range {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) 46px minmax(max-content, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+.detail-range-track {
+  position: relative;
+  height: 4px;
+  border-radius: 99px;
+  background: #07194c0a;
+  box-shadow: inset 0 0 0 1px #07194c0a;
+}
+.detail-range-track[role='img']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(var(--range-position) * (100% - 4px));
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #1f9d6f;
+}
 #detail-statistics > div + div {
   border-left: 1px solid var(--line);
   padding-left: 12px;
@@ -2407,4 +2430,37 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
 .detail-quote-body:has(#toss-depth:not([hidden])) {
   align-content: start;
   overflow: auto;
+}
+
+#chart-settings {
+  position: relative;
+  font-size: 12px;
+  z-index: 2;
+}
+#chart-settings summary {
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--fill-neutral-weak);
+  white-space: nowrap;
+}
+#chart-settings fieldset {
+  position: absolute;
+  right: 0;
+  min-width: max-content;
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+#chart-settings label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+#chart-bands-label {
+  color: #5364bb;
+  font-size: 12px;
 }

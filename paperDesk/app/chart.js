@@ -24,7 +24,15 @@ function aggregate(bars, interval) {
   }
   return groups;
 }
-window.drawChart = function (stock, interval, isLine, cursor, num, isDomestic) {
+window.drawChart = function (
+  stock,
+  interval,
+  isLine,
+  cursor,
+  num,
+  isDomestic,
+  { showAverages, showBands, showVolume },
+) {
   const canvas = document.querySelector('canvas');
   const c = canvas.getContext('2d');
   const w = canvas.clientWidth,
@@ -40,19 +48,34 @@ window.drawChart = function (stock, interval, isLine, cursor, num, isDomestic) {
   const source = daily ? stock.bars : aggregate(stock.bars, interval);
   const bars = source.slice(-Math.floor(right / 8));
   const offset = source.length - bars.length;
-  const averages =
-    daily && !isLine
-      ? [5, 20, 60, 120].map((period) => {
-          let sum = 0;
-          return source
-            .map((bar, i) => {
-              sum += bar.close;
-              if (i >= period) sum -= source[i - period].close;
-              return i >= period - 1 ? sum / period : null;
-            })
-            .slice(offset);
+  const averages = showAverages
+    ? [5, 20, 60, 120].map((period) => {
+        let sum = 0;
+        return source
+          .map((bar, i) => {
+            sum += bar.close;
+            if (i >= period) sum -= source[i - period].close;
+            return i >= period - 1 ? sum / period : null;
+          })
+          .slice(offset);
+      })
+    : [];
+  const volatility = showBands
+    ? source
+        .map((_, i) => {
+          if (i < 19) return null;
+          const closes = source.slice(i - 19, i + 1).map(({ close }) => close);
+          const mean = closes.reduce((sum, close) => sum + close, 0) / 20;
+          const deviation = Math.sqrt(
+            closes.reduce((sum, close) => sum + (close - mean) ** 2, 0) / 20,
+          );
+          return { upper: mean + 2 * deviation, lower: mean - 2 * deviation };
         })
-      : [];
+        .slice(offset)
+    : [];
+  const bands = showBands
+    ? ['upper', 'lower'].map((side) => volatility.map((value) => value?.[side] ?? null))
+    : [];
   const date = isDomestic
     ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
     : day;
@@ -74,10 +97,10 @@ window.drawChart = function (stock, interval, isLine, cursor, num, isDomestic) {
     return;
   }
   const top = 19,
-    bottom = h * 0.72;
-  const visibleAverages = averages.flat().filter(Number.isFinite);
-  const min = Math.min(...bars.map((b) => b.low), ...visibleAverages),
-    max = Math.max(...bars.map((b) => b.high), ...visibleAverages);
+    bottom = showVolume ? h * 0.72 : h - 34;
+  const visibleOverlays = [...averages, ...bands].flat().filter(Number.isFinite);
+  const min = Math.min(...bars.map((b) => b.low), ...visibleOverlays),
+    max = Math.max(...bars.map((b) => b.high), ...visibleOverlays);
   const range = Math.max(200, max - min);
   const volume = Math.max(1, ...bars.map((b) => b.volume));
   const dx = right / Math.max(16, bars.length);
@@ -115,9 +138,11 @@ window.drawChart = function (stock, interval, isLine, cursor, num, isDomestic) {
         Math.max(1, Math.abs(y(b.open) - y(b.close))),
       );
     }
-    const height = (b.volume / volume) * 0.13 * h;
-    c.fillStyle = color(b) + '66';
-    c.fillRect(cx - barWidth / 2, h - 24 - height, barWidth, height);
+    if (showVolume) {
+      const height = (b.volume / volume) * 0.13 * h;
+      c.fillStyle = color(b) + '66';
+      c.fillRect(cx - barWidth / 2, h - 24 - height, barWidth, height);
+    }
     if (i % Math.max(1, Math.ceil(bars.length / 5)) === 0) {
       c.fillStyle = '#6b7684';
       c.textAlign = i ? 'center' : 'left';
@@ -144,8 +169,9 @@ window.drawChart = function (stock, interval, isLine, cursor, num, isDomestic) {
     c.fillStyle = gradient;
     c.fill();
   }
-  averages.forEach((series, index) => {
-    const color = ['#179b69', '#f04452', '#e88312', '#9445bf'][index];
+  [...averages, ...bands].forEach((series, index) => {
+    const color =
+      index < averages.length ? ['#179b69', '#f04452', '#e88312', '#9445bf'][index] : '#5364bb';
     for (let i = 1; i < series.length; i++) {
       if (series[i - 1] !== null && series[i] !== null)
         line(x(i - 1), y(series[i - 1]), x(i), y(series[i]), color, 1.25);
