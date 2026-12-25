@@ -1075,7 +1075,7 @@ $('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
   rankingQuoteDetail = canTrade ? undefined : detail;
   showDetail(true);
 });
-function renderAnnualRange(cell, range, current) {
+function renderPriceRange(cell, label, range, current) {
   const low = range?.low;
   const high = range?.high;
   if (![low, high].every(Number.isFinite) || high < low) return;
@@ -1094,7 +1094,7 @@ function renderAnnualRange(cell, range, current) {
         : Math.min(1, Math.max(0, (current - low) / (high - low)));
     track.style.setProperty('--range-position', String(position));
     track.setAttribute('role', 'img');
-    track.setAttribute('aria-label', '52주 범위에서 현재가 ' + detailMoney(current));
+    track.setAttribute('aria-label', label + '에서 현재가 ' + detailMoney(current));
   } else {
     track.setAttribute('aria-hidden', 'true');
   }
@@ -1164,10 +1164,9 @@ function renderDetail() {
   $('detail-period').textContent = daily ? '일별' : '최근 분봉';
   $('detail-time-label').textContent = daily ? '날짜' : isDomestic ? '시간 (KST)' : '시간 (ET)';
   const dailyBars = detailData?.daily ?? [];
-  const bar = dailyBars.at(-1) ?? bars.at(-1);
+  const dailyRange = dailyBars.at(-1);
+  const bar = dailyRange ?? bars.at(-1);
   const annualRange = detailData?.range52Weeks;
-  const range = (low, high) =>
-    Number.isFinite(low) ? detailMoney(low) + ' – ' + detailMoney(high) : '—';
   const shares = detailData?.metadata?.shares;
   const latest = row ? row.nativePrice * 10000 : price(stock);
   const marketCap = Number.isFinite(rankingSummary?.marketCap)
@@ -1183,8 +1182,8 @@ function renderDetail() {
   const compact = (value) =>
     Number.isFinite(value) ? compactCurrency.format(value) + (isDomestic ? '원' : '') : '—';
   const metrics = [
-    ['1일 범위', range(bar?.low, bar?.high)],
-    ['52주 범위', range(annualRange?.low, annualRange?.high)],
+    ['1일 범위', '—', dailyRange],
+    ['52주 범위', '—', annualRange],
     ['거래대금', compact(rankingSummary?.tradingAmount)],
     ['일 거래량', bar?.volume?.toLocaleString() ?? '—'],
     ['산업', rankingSummary?.industry ?? '—'],
@@ -1192,13 +1191,13 @@ function renderDetail() {
   ];
   const stats = $('detail-statistics');
   const fragment = document.createDocumentFragment();
-  for (const [index, [label, value]] of metrics.entries()) {
+  for (const [index, [label, value, priceRange]] of metrics.entries()) {
     if (index % 2 === 0) fragment.append(document.createElement('div'));
     const term = document.createElement('dt');
     const definition = document.createElement('dd');
     term.textContent = label;
     definition.textContent = value;
-    if (label === '52주 범위') renderAnnualRange(definition, annualRange, latest);
+    if (priceRange) renderPriceRange(definition, label, priceRange, latest);
     fragment.lastChild.append(term, definition);
   }
   stats.replaceChildren(fragment);
