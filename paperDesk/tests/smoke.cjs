@@ -308,16 +308,23 @@ async function run() {
         if (target.pathname !== '/api/v1/candles' || options.method !== 'GET')
           throw Error('unexpected endpoint');
         const daily = target.searchParams.get('interval') === '1d';
-        const candles = Array.from({ length: daily ? 125 : 3 }, (_, i) => ({
-          timestamp: new Date(at - i * (daily ? 86400000 : 60000)).toISOString(),
+        const older = daily && target.searchParams.has('before');
+        const offset = older ? 125 : 0;
+        const candles = Array.from({ length: daily ? (older ? 100 : 125) : 3 }, (_, i) => ({
+          timestamp: new Date(at - (i + offset) * (daily ? 2 * 86400000 : 60000)).toISOString(),
           openPrice: '100.25',
           highPrice: '103',
-          lowPrice: '99',
+          lowPrice: older ? '80' : '99',
           closePrice: '101',
           volume: '12',
           currency: domestic ? 'KRW' : 'USD',
         }));
-        return new Response(JSON.stringify({ result: { candles, nextBefore: null } }));
+        return Response.json({
+          result: {
+            candles,
+            nextBefore: daily && !older ? new Date(at - 250 * 86400000).toISOString() : null,
+          },
+        });
       };
     });
     await click('#toss-live');
@@ -391,6 +398,7 @@ async function run() {
     await page.locator('#detail-prices').waitFor();
     await page.locator('#detail-averages').waitFor();
     await page.locator('#toss-depth').getByText('100,000원', { exact: true }).waitFor();
+    assert.match(await text('#detail-statistics'), /52주 범위\s+80원 – 103원/);
     assert.equal(await page.locator('#detail-order-unavailable').isVisible(), true);
     assert.equal(await page.locator('#ticket').isVisible(), false);
     await click('#detail-back');

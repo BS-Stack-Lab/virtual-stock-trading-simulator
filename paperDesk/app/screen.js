@@ -1034,6 +1034,7 @@ function openDetailData() {
       .then((result) => {
         if (detailData !== data || !state.toss?.live) return;
         data[key] = kind === '1d' ? (result?.bars ?? []) : (result ?? null);
+        if (kind === '1d') data.range52Weeks = result?.range52Weeks;
         renderDetail();
         chart();
       })
@@ -1116,7 +1117,7 @@ function renderDetail() {
   $('detail-time-label').textContent = daily ? '날짜' : isDomestic ? '시간 (KST)' : '시간 (ET)';
   const dailyBars = detailData?.daily ?? [];
   const bar = dailyBars.at(-1) ?? bars.at(-1);
-  const year = bar ? dailyBars.filter(({ time }) => time >= bar.time - 364 * 86400000) : [];
+  const annualRange = detailData?.range52Weeks;
   const range = (low, high) =>
     Number.isFinite(low) ? detailMoney(low) + ' – ' + detailMoney(high) : '—';
   const shares = detailData?.metadata?.shares;
@@ -1135,13 +1136,7 @@ function renderDetail() {
     Number.isFinite(value) ? compactCurrency.format(value) + (isDomestic ? '원' : '') : '—';
   const metrics = [
     ['1일 범위', range(bar?.low, bar?.high)],
-    [
-      '최근 일봉 범위',
-      range(
-        year.length ? Math.min(...year.map((b) => b.low)) : NaN,
-        Math.max(...year.map((b) => b.high)),
-      ),
-    ],
+    ['52주 범위', range(annualRange?.low, annualRange?.high)],
     ['거래대금', compact(rankingSummary?.tradingAmount)],
     ['일 거래량', bar?.volume?.toLocaleString() ?? '—'],
     ['산업', rankingSummary?.industry ?? '—'],
