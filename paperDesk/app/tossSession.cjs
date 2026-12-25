@@ -15,6 +15,29 @@ const errors = new Set([
 ]);
 
 const brokerSymbol = (instrumentId) => instrumentId.replace('/', '.');
+const marketDate = (time) => Math.floor((time + 9 * 3600000) / 86400000);
+
+async function detailDailyCandles(source, symbol, currency, isCurrent) {
+  const first = await source.candles(symbol, undefined, 200, '1d', currency);
+  if (!first.bars.length) return first;
+  const cutoff = marketDate(first.bars.at(-1).time) - 364;
+  let history = first.bars;
+  if (marketDate(history[0].time) > cutoff && first.nextBefore && isCurrent()) {
+    const previous = await source
+      .candles(symbol, first.nextBefore, 100, '1d', currency)
+      .catch(() => null);
+    if (previous) history = [...previous.bars, ...history];
+  }
+  if (marketDate(history[0].time) > cutoff) return first;
+  const year = history.filter(({ time }) => marketDate(time) >= cutoff);
+  return {
+    ...first,
+    range52Weeks: {
+      low: Math.min(...year.map(({ low }) => low)),
+      high: Math.max(...year.map(({ high }) => high)),
+    },
+  };
+}
 
 function createSession({ getAccount, commit, selected, active, publish }) {
   let clock,
@@ -508,7 +531,14 @@ function createSession({ getAccount, commit, selected, active, publish }) {
           const result =
             input.kind === 'book'
               ? await source.orderbook(input.symbol)
-              : await source.candles(input.symbol, undefined, 200, input.kind, input.currency);
+              : input.kind === '1d'
+                ? await detailDailyCandles(
+                    source,
+                    input.symbol,
+                    input.currency,
+                    () => live && source === client,
+                  )
+                : await source.candles(input.symbol, undefined, 200, '1m', input.currency);
           if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
           return result;
         }),
