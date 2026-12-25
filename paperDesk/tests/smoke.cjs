@@ -406,7 +406,14 @@ async function run() {
     await page.locator('#chart-volume').check();
     await click('#chart-settings summary');
     await page.locator('#toss-depth').getByText('100,000원', { exact: true }).waitFor();
-    const range = page.locator('#detail-statistics .detail-range');
+    const ranges = page.locator('#detail-statistics .detail-range');
+    const range = ranges.nth(1);
+    const dayMarker = ranges.first().getByRole('img', { name: /1일 범위에서 현재가/ });
+    await dayMarker.waitFor();
+    assert.deepEqual(
+      await ranges.first().locator('span:not(.detail-range-track)').allTextContents(),
+      ['99원', '103원'],
+    );
     assert.deepEqual(await range.locator('span:not(.detail-range-track)').allTextContents(), [
       '80원',
       '103원',
