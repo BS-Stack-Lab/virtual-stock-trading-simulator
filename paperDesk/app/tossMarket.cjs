@@ -210,6 +210,26 @@ function createClient(
         count: '100',
         ...(until ? { until } : {}),
       }),
+    trades: async (symbol, currency) => {
+      const result = await read('/api/v1/trades', { symbol, count: '50' });
+      if (!Array.isArray(result)) throw Error('DATA_UNAVAILABLE');
+      return result
+        .flatMap((row) => {
+          const time = zoned(row?.timestamp) ? Date.parse(row.timestamp) : NaN;
+          const price = Number(row?.price);
+          const volume = Number(row?.volume);
+          return row?.currency === currency &&
+            Number.isFinite(time) &&
+            Number.isFinite(price) &&
+            price > 0 &&
+            Number.isFinite(volume) &&
+            volume > 0
+            ? [{ time, price, volume }]
+            : [];
+        })
+        .sort((a, b) => b.time - a.time)
+        .slice(0, 50);
+    },
     orderbook: (symbol) => read('/api/v1/orderbook', { symbol }),
     sectors: () => read('/api/v1/sectors'),
     sectorStocks: (id, marketCountry = 'US') =>
@@ -290,6 +310,11 @@ function liveTransport(signal, fetcher = fetch) {
           options.method === 'GET' &&
           url.searchParams.size === 1 &&
           /^[A-Z0-9.-]{1,20}$/.test(url.searchParams.get('symbol') ?? '')) ||
+        (url.pathname === '/api/v1/trades' &&
+          options.method === 'GET' &&
+          url.searchParams.size === 2 &&
+          url.searchParams.get('count') === '50' &&
+          /^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(url.searchParams.get('symbol') ?? '')) ||
         (options.method === 'GET' &&
           (((url.pathname === '/api/v1/prices' || url.pathname === '/api/v1/stocks') &&
             /^[A-Z0-9.-]+(?:,[A-Z0-9.-]+){0,199}$/.test(url.searchParams.get('symbols') ?? '')) ||

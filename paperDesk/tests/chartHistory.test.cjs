@@ -8,7 +8,7 @@ const { aggregate } = vm.runInNewContext(
   { window: {} },
 );
 
-test('주봉과 월봉은 거래일 경계별로 시고저종과 거래량을 합친다', () => {
+test('주봉·월봉·연봉은 거래일 경계별로 시고저종과 거래량을 합친다', () => {
   const bar = (date, open, high, low, close, volume) => ({
     time: Date.parse(date + 'T15:00:00Z'),
     open,
@@ -35,6 +35,7 @@ test('주봉과 월봉은 거래일 경계별로 시고저종과 거래량을 �
     ['2026-08-24', 10, 14, 9, 12, 100],
     ['2026-08-31', 12, 18, 11, 14, 500],
   ]);
+  assert.deepEqual(summarize('year'), [['2026-01-01', 10, 18, 9, 14, 600]]);
   assert.deepEqual(summarize('month'), [
     ['2026-08-01', 10, 16, 9, 15, 300],
     ['2026-09-01', 15, 18, 13, 14, 300],

@@ -517,9 +517,17 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             !source ||
             !/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(input?.symbol ?? '') ||
             !['KRW', 'USD'].includes(input?.currency) ||
-            !['1d', '1m', 'book', 'stock', 'short', 'investor', 'lending', 'credit'].includes(
-              input?.kind,
-            )
+            ![
+              '1d',
+              '1m',
+              'book',
+              'trades',
+              'stock',
+              'short',
+              'investor',
+              'lending',
+              'credit',
+            ].includes(input?.kind)
           )
             throw Error('DATA_UNAVAILABLE');
           if (
@@ -539,6 +547,11 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             )
               throw Error('DATA_UNAVAILABLE');
             const result = await source.stockStudy(input.symbol, input.kind, input.until);
+            if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
+            return result;
+          }
+          if (input.kind === 'trades') {
+            const result = await source.trades(input.symbol, input.currency);
             if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
             return result;
           }

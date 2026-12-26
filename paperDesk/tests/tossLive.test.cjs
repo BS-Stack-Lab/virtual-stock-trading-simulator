@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { liveTransport } = require('../app/tossMarket.cjs');
+const { createClient, liveTransport } = require('../app/tossMarket.cjs');
 const { usSession } = require('../app/usSession.cjs');
 const accounts = require('../app/paperAccounts.cjs');
 
@@ -12,6 +12,7 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용
   );
   await request('/oauth2/token', { method: 'POST' });
   await request('/api/v1/candles?symbol=AAPL&interval=1m', { method: 'GET' });
+  await request('/api/v1/trades?symbol=005930&count=50', { method: 'GET' });
   await request('/api/v1/prices?symbols=AAPL,MSFT', { method: 'GET' });
   await request('/api/v1/exchange-rate?baseCurrency=USD&quoteCurrency=KRW', { method: 'GET' });
   await request('/api/v1/market-indicators/KR_BOND_30Y/candles?interval=1d&count=24', {
@@ -29,6 +30,9 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용
     );
   for (const [url, method] of [
     ['/api/v1/prices?symbols=AAPL', 'POST'],
+    ['/api/v1/trades?symbol=AAPL&count=50', 'POST'],
+    ['/api/v1/trades?symbol=AAPL&count=51', 'GET'],
+    ['/api/v1/trades?symbol=AAPL&count=50&extra=1', 'GET'],
     ['/api/v1/rankings?marketCountry=KR&type=TOP_GAINERS&duration=realtime&count=100', 'GET'],
     ['/api/v1/rankings?marketCountry=US&type=MARKET_TRADING_AMOUNT&duration=1d&count=101', 'GET'],
     ['/api/v1/exchange-rate?baseCurrency=KRW&quoteCurrency=USD', 'GET'],
@@ -51,6 +55,31 @@ test('실제 토스 연결은 고정 HTTPS 호스트와 토큰 및 읽기 전용
   controller.abort();
   assert.equal(calls[0].options.signal.aborted, true);
 });
+test('최근 체결은 공식 시세 필드의 통화와 유효성을 검증하고 최신순으로 반환한다', async () => {
+  const timestamp = '2026-12-24T20:00:00Z';
+  const usd = { currency: 'USD', price: '140.5', volume: '4', timestamp };
+  const client = createClient(async (path) => ({
+    ok: true,
+    json: async () => {
+      if (path === '/oauth2/token') return { access_token: 'fixture', expires_in: 30 };
+      assert.equal(path, '/api/v1/trades?symbol=NVDA&count=50');
+      return {
+        result: [
+          usd,
+          { ...usd, currency: 'KRW' },
+          { ...usd, volume: '0' },
+          { ...usd, timestamp: 'invalid' },
+          { ...usd, timestamp: '2026-12-24T20:00:01Z', volume: '0.25' },
+        ],
+      };
+    },
+  }));
+  assert.deepEqual(await client.trades('NVDA', 'USD'), [
+    { time: Date.parse(timestamp) + 1000, price: 140.5, volume: 0.25 },
+    { time: Date.parse(timestamp), price: 140.5, volume: 4 },
+  ]);
+});
+
 test('뉴욕 정규장 계산은 서머타임, 조기 폐장, 휴장 및 미지원 연도를 처리한다', () => {
   const minute = Date.parse;
   assert.equal(usSession(minute('2026-07-06T14:00Z')).open, minute('2026-07-06T13:30Z'));
