@@ -16,7 +16,8 @@ function aggregate(bars, interval) {
     let time = Math.floor(bar.time / step) * step;
     if (typeof interval === 'string') {
       const date = calendar.format(bar.time);
-      if (interval === 'month') time = Date.parse(date.slice(0, 7) + '-01T12:00:00Z');
+      if (interval === 'year') time = Date.parse(date.slice(0, 4) + '-01-01T12:00:00Z');
+      else if (interval === 'month') time = Date.parse(date.slice(0, 7) + '-01T12:00:00Z');
       else {
         const tradingDay = new Date(date + 'T12:00:00Z');
         const daysSinceMonday = (tradingDay.getUTCDay() + 6) % 7;
@@ -104,6 +105,16 @@ window.drawChart = function (
   const date = isDomestic
     ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
     : day;
+  const axisDate =
+    interval === 'year'
+      ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric' })
+      : interval === 'month'
+        ? new Intl.DateTimeFormat('ko-KR', {
+            timeZone: 'Asia/Seoul',
+            year: 'numeric',
+            month: 'short',
+          })
+        : date;
   const hour = isDomestic
     ? new Intl.DateTimeFormat('en-GB', {
         timeZone: 'Asia/Seoul',
@@ -168,7 +179,7 @@ window.drawChart = function (
     if (i % Math.max(1, Math.ceil(bars.length / 5)) === 0) {
       c.fillStyle = '#6b7684';
       c.textAlign = i ? 'center' : 'left';
-      const label = date.format(b.time) + (hasDateAxis ? '' : ' ' + hour.format(b.time));
+      const label = axisDate.format(b.time) + (hasDateAxis ? '' : ' ' + hour.format(b.time));
       const width = c.measureText(label).width;
       const left = x(i) - (i ? width / 2 : 0);
       if (left >= lastLabelRight + 8) {
@@ -253,7 +264,7 @@ window.drawChart = function (
     line(0, cursor.y, right, cursor.y, '#7c8ca2');
   }
   stamp.textContent =
-    date.format(b.time) +
+    axisDate.format(b.time) +
     (hasDateAxis ? '' : ' ' + hour.format(b.time) + (isDomestic ? ' KST' : ' ET'));
   text.innerHTML = ['시', '고', '저', '종', '거래량']
     .map(

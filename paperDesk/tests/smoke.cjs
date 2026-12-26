@@ -141,7 +141,8 @@ async function run() {
     await fill('#search', '애플');
     await click('[data-ticker="AAPL"]');
     await click('#interval button:nth-child(3)');
-    await click('#style button:last-child');
+    await click('#detail-chart-type');
+    assert.equal(await page.locator('#detail-chart-type').getAttribute('aria-pressed'), 'true');
     assert.equal(await text('#detail-name'), '애플');
     assert.ok(await page.locator('#detail-quotes').isVisible());
     await click('#currency-krw');
@@ -296,6 +297,17 @@ async function run() {
               .map((symbol) => ({ symbol, currency: 'USD', lastPrice: '101' })),
           });
         const domestic = target.searchParams.get('symbol') === '005930';
+        if (target.pathname === '/api/v1/trades')
+          return Response.json({
+            result: [
+              {
+                timestamp: new Date(at).toISOString(),
+                currency: domestic ? 'KRW' : 'USD',
+                price: domestic ? '100000' : '101',
+                volume: '12',
+              },
+            ],
+          });
         if (target.pathname === '/api/v1/orderbook')
           return Response.json({
             result: {
@@ -396,6 +408,12 @@ async function run() {
       .waitFor();
     assert.equal(await page.locator('#right-content').isVisible(), true);
     await page.locator('#detail-prices').waitFor();
+    await page.locator('#detail-price-rows').getByText('100,000원').waitFor();
+    assert.equal(await page.locator('#detail-price-rows tr td').count(), 5);
+    await click('#detail-period button:last-child');
+    await page.locator('#detail-price-rows tr td').first().waitFor();
+    assert.equal(await page.locator('#detail-price-table th:visible').count(), 4);
+    await click('#detail-period button:first-child');
     await page.locator('#detail-averages').waitFor();
     await click('#chart-settings summary');
     await page.locator('#chart-bands').check();
@@ -515,6 +533,7 @@ async function run() {
             : [
                 '/api/v1/candles',
                 '/api/v1/orderbook',
+                '/api/v1/trades',
                 '/api/v1/prices',
                 '/api/v1/stocks',
                 '/api/v1/stocks/all',

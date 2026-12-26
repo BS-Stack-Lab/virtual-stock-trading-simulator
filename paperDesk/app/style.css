@@ -2520,3 +2520,140 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
 #chart-overlay-label:empty {
   display: none;
 }
+
+.detail-chart-tools,
+#chart-settings summary img {
+  display: none;
+}
+#workspace.symbol-detail #chart-toolbar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0;
+  min-height: 32px;
+  margin: 8px 8px 0;
+  padding: 2px;
+}
+#workspace.symbol-detail #chart-toolbar #interval {
+  padding: 0;
+  background: transparent;
+}
+#workspace.symbol-detail #chart-toolbar #interval button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+#workspace.symbol-detail #chart-toolbar #interval button.active,
+#detail-minute-menu.active {
+  background: var(--fill-neutral-weak);
+  box-shadow: none;
+}
+#chart-toolbar:has(#detail-minute-menu:not([hidden])) #interval button:nth-child(-n + 3) {
+  display: none;
+}
+#detail-minute-menu {
+  border-radius: 7px;
+}
+#detail-minute-period {
+  width: 51px;
+  height: 28px;
+  padding-left: 6px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+#workspace.symbol-detail #style,
+#workspace.symbol-detail #chart-settings summary span {
+  display: none;
+}
+#workspace.symbol-detail
+  :is(button.detail-chart-tools, .chart-tools-end button, #chart-settings summary) {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+  border-radius: 7px;
+  background: transparent;
+}
+#workspace.symbol-detail #chart-settings summary img {
+  display: block;
+}
+#workspace.symbol-detail #chart-settings summary::-webkit-details-marker {
+  display: none;
+}
+#workspace.symbol-detail #chart-settings fieldset {
+  right: auto;
+  left: 0;
+}
+#workspace.symbol-detail
+  :is(button.detail-chart-tools, .chart-tools-end button, #chart-settings summary):hover {
+  background: var(--fill-neutral-weak);
+}
+#workspace.symbol-detail .chart-tools-end {
+  display: flex;
+  margin-left: auto;
+}
+#workspace.symbol-detail .chart-tool-divider {
+  display: block;
+  width: 1px;
+  height: 16px;
+  margin-inline: 10px;
+  background: #e8ebf0;
+}
+#workspace.symbol-detail .chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 6px 12px 0;
+  font-size: 12px;
+}
+.chart-legend #barTime {
+  margin-left: auto;
+}
+#market:fullscreen {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  overflow: auto;
+}
+#market:fullscreen #plot {
+  flex: 1 0 45vh;
+}
+.detail-price-period.switch {
+  display: flex;
+  min-height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+}
+.detail-price-period.switch button {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+#detail-price-table[aria-label='최근 체결 시세'] {
+  width: min(100%, 366px);
+}
+.detail-price-scroll :is(th, td) {
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.detail-price-scroll :is(th, td):first-child {
+  padding-left: 12px;
+}
+.detail-price-scroll :is(th, td):last-child {
+  padding-right: 12px;
+}
+.detail-price-scroll th {
+  font-weight: 600;
+}

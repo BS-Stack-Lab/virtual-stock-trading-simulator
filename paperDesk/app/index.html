@@ -75,12 +75,21 @@
       </section>
       <section id="detail-prices" hidden>
         <h2 class="detail-panel-title"><span>시세</span></h2>
-        <div id="detail-period" class="detail-price-period">최근 분봉</div>
+        <div
+          id="detail-period"
+          class="detail-price-period switch"
+          role="group"
+          aria-label="시세 보기"
+        >
+          <button type="button" aria-pressed="true" class="active">실시간</button>
+          <button type="button" aria-pressed="false">일별</button>
+        </div>
         <div class="detail-price-scroll">
-          <table aria-label="최근 분봉 시세">
+          <table id="detail-price-table" aria-label="최근 체결 시세">
             <thead>
               <tr>
-                <th scope="col">종가</th>
+                <th scope="col" id="detail-price-label">체결가</th>
+                <th scope="col" id="detail-size-label">체결량 (주)</th>
                 <th scope="col">등락률</th>
                 <th scope="col">거래량 (주)</th>
                 <th scope="col" id="detail-time-label">시간 (ET)</th>
@@ -223,20 +232,45 @@
           </div>
           <div class="right"><strong id="price"></strong><b id="change"></b></div>
         </div>
-        <nav class="row">
+        <nav class="row" id="chart-toolbar">
+          <label id="detail-minute-menu" hidden>
+            <select id="detail-minute-period" aria-label="분봉 주기">
+              <option id="detail-minute-caption" value="" disabled hidden>1분</option>
+              <option value="1">1분</option>
+              <option value="5">5분</option>
+              <option value="15">15분</option>
+            </select>
+          </label>
           <div id="interval" class="switch">
             <button class="active">1분</button><button>5분</button><button>15분</button>
             <button id="detail-daily" hidden>일</button>
             <button id="detail-weekly" hidden>주</button>
             <button id="detail-monthly" hidden>월</button>
-            <span id="detail-averages" hidden
-              >이동평균선 <b>5</b> <b>20</b> <b>60</b> <b>120</b></span
-            >
+            <button id="detail-yearly" hidden>년</button>
           </div>
-          <span id="chart-bands-label" hidden>볼린저 밴드 (20, 2)</span>
-          <span id="barTime"></span>
+          <span class="detail-chart-tools chart-tool-divider" aria-hidden="true"></span>
+          <button
+            class="detail-chart-tools"
+            id="detail-chart-type"
+            type="button"
+            aria-label="차트 유형 전환"
+            title="차트 유형 전환"
+          >
+            <img alt="" src="icons/chart-type.svg" />
+          </button>
+          <button
+            class="detail-chart-tools"
+            id="detail-chart-clear"
+            type="button"
+            aria-label="차트 지표 제거"
+            title="차트 지표 제거"
+          >
+            <img alt="" src="icons/chart-clear.svg" />
+          </button>
           <details id="chart-settings">
-            <summary>차트 설정</summary>
+            <summary aria-label="차트 설정" title="차트 설정">
+              <span>차트 설정</span><img alt="" src="icons/chart-settings.svg" />
+            </summary>
             <fieldset aria-label="차트 지표">
               <div class="chart-study-heading">상단 지표</div>
               <label><input type="checkbox" id="chart-sma" checked /> 일봉 이동평균선</label>
@@ -257,8 +291,44 @@
               <svg viewBox="0 0 24 24"><path d="m2 18 7-9 5 5 8-10" /></svg>
             </button>
           </div>
+          <div class="detail-chart-tools chart-tools-end">
+            <button id="detail-chart-add" type="button" aria-label="지표 추가" title="지표 추가">
+              <img alt="" src="icons/chart-add.svg" />
+            </button>
+            <button
+              id="detail-chart-anchor"
+              type="button"
+              aria-label="고정 VWAP 기준점 지정"
+              title="고정 VWAP 기준점 지정"
+            >
+              <img alt="" src="icons/chart-anchor.svg" />
+            </button>
+            <button
+              id="detail-chart-latest"
+              type="button"
+              aria-label="최신 봉으로 이동"
+              title="최신 봉으로 이동"
+            >
+              <img alt="" src="icons/chart-latest.svg" />
+            </button>
+            <button
+              id="detail-chart-expand"
+              type="button"
+              aria-label="차트 크게보기"
+              title="차트 크게보기"
+            >
+              <img alt="" src="icons/chart-expand.svg" />
+            </button>
+          </div>
         </nav>
-        <div id="ohlc"></div>
+        <div class="chart-legend">
+          <div id="ohlc"></div>
+          <span id="detail-averages" hidden
+            >이동평균선 <b>5</b> <b>20</b> <b>60</b> <b>120</b></span
+          >
+          <span id="chart-bands-label" hidden>볼린저 밴드 (20, 2)</span>
+          <span id="barTime"></span>
+        </div>
         <div id="chart-overlay-label"></div>
         <div id="plot"><canvas aria-label="가격 차트"></canvas></div>
         <div id="chart-history" hidden>
