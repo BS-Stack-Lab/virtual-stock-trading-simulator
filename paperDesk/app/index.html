@@ -8,13 +8,30 @@
     />
     <title>PaperDesk · 미국 주식 모의투자</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="stockDetail.css" />
+    <link rel="stylesheet" href="stockDetailChart.css" />
     <script defer src="chartIndicators.js"></script>
     <script defer src="chart.js"></script>
     <script defer src="marketOverview.js"></script>
+    <script defer src="stockDetail.js"></script>
     <script defer src="screen.js"></script>
     <script defer src="ranking.js"></script>
   </head>
   <body>
+    <template id="detail-panel-heading-template">
+      <div class="detail-panel-title">
+        <img class="detail-panel-grip" src="icons/detail-panel-grip.svg" alt="" />
+        <h2 class="detail-panel-badge"></h2>
+        <button type="button" class="detail-panel-action" hidden>
+          <img src="icons/detail-panel-add.svg" alt="" />
+        </button>
+      </div>
+    </template>
+    <template id="detail-range-template">
+      <span data-range-low></span>
+      <span class="detail-range-track"></span>
+      <span data-range-high></span>
+    </template>
     <header>
       <div class="brand">
         <img src="assets/paperdesk-logo.png" alt="PISTA" width="114" height="24" />
@@ -53,20 +70,22 @@
           <div class="detail-identity">
             <h1 id="detail-name"></h1>
             <small id="detail-symbol"></small>
-            <span id="detail-actions"></span>
           </div>
           <div class="detail-price-line">
             <strong id="detail-price"></strong><b id="detail-change"></b>
           </div>
         </div>
-        <dl id="detail-statistics" aria-label="종목 시세 요약"></dl>
+        <div class="detail-summary-tools">
+          <dl id="detail-statistics" aria-label="종목 시세 요약"></dl>
+          <div id="detail-actions" class="detail-summary-actions"></div>
+        </div>
         <div class="detail-navigation">
           <span>차트 · 호가</span>
           <button id="detail-back" type="button">← 종목 둘러보기</button>
         </div>
       </div>
       <section id="detail-quotes" hidden>
-        <h2 class="detail-panel-title"><span>호가</span></h2>
+        <div class="detail-panel-heading" data-panel-title="호가"></div>
         <div class="detail-quote-body">
           <div id="detail-depth"></div>
           <div id="toss-depth" hidden></div>
@@ -74,7 +93,7 @@
         </div>
       </section>
       <section id="detail-prices" hidden>
-        <h2 class="detail-panel-title"><span>시세</span></h2>
+        <div class="detail-panel-heading" data-panel-title="시세"></div>
         <div
           id="detail-period"
           class="detail-price-period switch"
@@ -101,7 +120,7 @@
         </div>
       </section>
       <div id="detail-order-stack" hidden>
-        <h2 class="detail-panel-title"><span>모의 주문</span></h2>
+        <div class="detail-panel-heading" data-panel-title="모의 주문"></div>
         <p id="detail-holdings"></p>
         <p id="detail-order-unavailable" hidden>이 종목의 모의주문은 지원하지 않아요.</p>
       </div>
@@ -220,7 +239,7 @@
         <div class="empty" id="noResults" hidden>일치하는 종목이 없어요</div>
       </section>
       <section id="market" hidden>
-        <h2 class="detail-panel-title"><span>차트</span></h2>
+        <div class="detail-panel-heading" data-panel-title="차트"></div>
         <div class="row detail-chart-symbol">
           <div id="badge"></div>
           <div>
@@ -407,7 +426,7 @@
           </div>
           <small id="age"></small>
           <form id="order">
-            <div class="row">
+            <div class="row detail-order-kind">
               <b>주문 유형</b>
               <div class="switch" id="kind">
                 <button type="button" class="active">시장가</button
@@ -415,7 +434,7 @@
               </div>
             </div>
             <label for="limit">주문 가격</label>
-            <div class="field">
+            <div class="field detail-order-field">
               <input
                 type="number"
                 id="limit"
@@ -428,7 +447,7 @@
               /><span>USD</span>
             </div>
             <label for="qty">주문 수량</label>
-            <div class="field">
+            <div class="field detail-order-field">
               <button id="minus" type="button" aria-label="한 주 빼기">−</button
               ><input
                 id="qty"
@@ -444,8 +463,12 @@
               <button type="button">10%</button><button type="button">25%</button
               ><button type="button">50%</button><button type="button">최대</button>
             </div>
-            <div class="row muted"><span id="capacityLabel"></span><b id="capacity"></b></div>
-            <div class="row"><b>예상 주문 금액</b><strong id="estimate"></strong></div>
+            <div class="row muted detail-order-capacity">
+              <span id="capacityLabel"></span><b id="capacity"></b>
+            </div>
+            <div class="row detail-order-estimate">
+              <b>예상 주문 금액</b><strong id="estimate"></strong>
+            </div>
             <button id="submit"></button>
             <small>실제 돈이 나가지 않아요</small>
           </form>
