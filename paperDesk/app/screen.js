@@ -238,6 +238,25 @@ function detailBars() {
       : stock.bars;
 }
 const chartOptions = ['chart-sma', 'chart-bands', 'chart-volume'];
+const { labels: studyLabels, marketFields } = window.chartIndicators;
+for (const group of ['upper', 'lower']) {
+  for (const [key, name] of Object.entries(studyLabels[group])) {
+    if (key === 'volume') continue;
+    const label = document.createElement('label');
+    const control = document.createElement('input');
+    control.type = 'checkbox';
+    control.id = 'chart-study-' + key;
+    label.append(control, name);
+    $(group === 'upper' ? 'chart-upper' : 'chart-lower').append(label);
+    chartOptions.push(control.id);
+  }
+}
+let chartAnchor;
+let chartOffset = 0;
+const selectedStudies = (group) =>
+  Object.keys(studyLabels[group]).filter((key) =>
+    key === 'volume' ? $('chart-volume').checked : $('chart-study-' + key).checked,
+  );
 for (const id of chartOptions) {
   const control = $(id);
   const saved = localStorage.getItem(id);
@@ -245,6 +264,7 @@ for (const id of chartOptions) {
   control.addEventListener('change', () => {
     localStorage.setItem(id, String(control.checked));
     chart();
+    loadMarketStudies();
   });
 }
 $('chart-settings').addEventListener('keydown', (event) => {
@@ -255,14 +275,18 @@ $('chart-settings').addEventListener('keydown', (event) => {
 
 function chart() {
   if (!stock) return;
-  const bars = detailOpen ? detailBars() : stock.bars;
+  const bars = detailOpen ? chartHistoryBars() : stock.bars;
   const daily = detailOpen && interval === 0;
   const showAverages = $('chart-sma').checked && daily && bars.length >= 5 && !isLine;
   const showBands = $('chart-bands').checked;
   $('detail-averages').hidden = !showAverages;
   $('chart-bands-label').hidden = !showBands;
 
-  window.drawChart(
+  const isDomestic = rankingQuoteDetail?.market === 'KR';
+  for (const key of Object.keys(marketFields))
+    $('chart-study-' + key).disabled = !isDomestic || !daily;
+  $('chart-study-vwap').disabled = daily;
+  const viewport = window.drawChart(
     { ...stock, bars, history: daily ? '토스증권 일봉' : stock.history },
     daily ? 0 : interval || 1,
     isLine,
@@ -274,9 +298,76 @@ function chart() {
           ? money(value)
           : (value / 10000).toFixed(2),
     rankingQuoteDetail?.market === 'KR',
-    { showAverages, showBands, showVolume: $('chart-volume').checked },
+    {
+      showAverages,
+      showBands,
+      offset: chartOffset,
+      anchor: chartAnchor,
+      upper: selectedStudies('upper').filter((key) => key !== 'vwap' || !daily),
+      lower: selectedStudies('lower').filter((key) => !marketFields[key] || (isDomestic && daily)),
+      marketSeries: detailData?.marketStudies,
+    },
   );
+  if (viewport) {
+    const slider = $('chart-scroll');
+    slider.max = String(viewport.maxOffset);
+    slider.value = String(viewport.maxOffset - viewport.offset);
+    chartOffset = viewport.offset;
+  }
+  $('chart-history').hidden = !detailOpen;
+  const history = detailData?.[daily ? 'dailyHistory' : 'minuteHistory'];
+  $('chart-load-older').disabled = !history?.nextBefore || Boolean(history?.loading);
+  $('chart-history-status').textContent = history?.error ?? '';
 }
+function chartHistoryBars() {
+  const history = detailData?.[interval === 0 ? 'dailyHistory' : 'minuteHistory'];
+  const current = detailBars();
+  if (!history) return current;
+  const merged = new Map(history.bars.map((bar) => [bar.time, bar]));
+  for (const bar of current) merged.set(bar.time, bar);
+  return [...merged.values()].sort((a, b) => a.time - b.time);
+}
+$('chart-scroll').oninput = ({ target }) => {
+  chartOffset = Number(target.max) - target.valueAsNumber;
+  cursor = null;
+  chart();
+};
+$('chart-latest').onclick = () => {
+  chartOffset = 0;
+  chart();
+};
+$('chart-load-older').onclick = async () => {
+  const data = detailData;
+  const requestedInterval = interval;
+  const kind = interval === 0 ? '1d' : '1m';
+  const history = data?.[kind === '1d' ? 'dailyHistory' : 'minuteHistory'];
+  if (!history?.nextBefore || history.loading) return;
+  history.loading = true;
+  history.error = '';
+  chart();
+  const result = await requestDetail(data, kind, { before: history.nextBefore });
+  if (detailData !== data) return;
+  history.loading = false;
+  if (result) {
+    const oldest = history.bars[0]?.time ?? Infinity;
+    history.bars = [...result.bars.filter((bar) => bar.time < oldest), ...history.bars];
+    history.nextBefore = result.bars.length ? result.nextBefore : null;
+    if (interval !== requestedInterval) return;
+    chart();
+    $('chart-scroll').value = '0';
+    $('chart-scroll').dispatchEvent(new Event('input'));
+    void loadMarketStudies();
+  } else {
+    history.error = '이전 시세를 가져오지 못했어요. 다시 시도해 주세요.';
+    chart();
+  }
+};
+$('plot').onclick = () => {
+  if (!$('chart-study-anchored').checked || !cursor) return;
+  if (!Number.isFinite(window.chartBarAtCursor)) return;
+  chartAnchor = window.chartBarAtCursor;
+  chart();
+};
 function suggest(value) {
   $('limit').value = value ? value / 10000 : '';
 }
@@ -548,10 +639,12 @@ toggle('tabs', (i) => {
 });
 toggle('interval', (i) => {
   interval = [1, 5, 15, 0][i];
+  chartOffset = 0;
+  loadMarketStudies();
   cursor = null;
   chart();
   renderDetail();
-  if (rankingQuoteDetail && interval && !detailData?.minute) loadDetailMinute();
+  if (interval && detailData && !detailData.minuteHistory) loadDetailMinute();
 });
 toggle('style', (i) => {
   isLine = !!i;
@@ -1008,24 +1101,67 @@ const detailKoreaTime = new Intl.DateTimeFormat('ko-KR', {
   timeStyle: 'medium',
 });
 
-function requestDetail(data, kind) {
-  return window.desk.detail({ symbol: data.symbol, currency: data.currency, kind }).then(
-    (result) => result.data,
-    () => null,
-  );
+function requestDetail(data, kind, parameters = {}) {
+  return window.desk
+    .detail({ symbol: data.symbol, currency: data.currency, kind, ...parameters })
+    .then(
+      (result) => result.data,
+      () => null,
+    );
 }
 async function loadDetailMinute() {
   const data = detailData;
   if (!data || data.minutePending) return;
   data.minutePending = true;
   try {
-    data.minute = (await requestDetail(data, '1m'))?.bars ?? [];
+    const result = await requestDetail(data, '1m');
+    data.minute = result?.bars ?? [];
+    data.minuteHistory = result;
     if (detailData === data) {
       chart();
       renderDetail();
     }
   } finally {
     data.minutePending = false;
+  }
+}
+async function loadMarketStudies() {
+  const data = detailData;
+  if (!data || data.currency !== 'KRW' || interval !== 0) return;
+  data.marketStudies ??= {};
+  const groups = new Set(
+    selectedStudies('lower')
+      .map((key) => marketFields[key])
+      .filter(Boolean),
+  );
+  const oldest = data.dailyHistory?.bars[0];
+  const start =
+    oldest && new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(oldest.time);
+  data.studyPages ??= {};
+  for (const group of groups) {
+    const page = (data.studyPages[group] ??= {});
+    if (page.loading) continue;
+    page.loading = true;
+    try {
+      do {
+        if (page.next === null || (page.oldest && (!start || page.oldest <= start))) break;
+        const response = await requestDetail(data, group, { until: page.next });
+        if (detailData !== data || !response || !Array.isArray(response.records)) break;
+        data.marketStudies[group] = [...(data.marketStudies[group] ?? []), ...response.records];
+        page.oldest = response.records.at(-1)?.date;
+        const next = response.nextUntil;
+        page.next =
+          response.records.length &&
+          typeof next === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(next) &&
+          (!page.next || next < page.next)
+            ? next
+            : null;
+        chart();
+      } while (start && interval === 0);
+    } finally {
+      page.loading = false;
+    }
   }
 }
 function openDetailData() {
@@ -1035,6 +1171,7 @@ function openDetailData() {
     currency: row?.market === 'KR' ? 'KRW' : 'USD',
   };
   detailData = data;
+  loadMarketStudies();
   if (
     !row?.name ||
     row.name === row.symbol ||
@@ -1055,7 +1192,14 @@ function openDetailData() {
       .then((result) => {
         if (detailData !== data || !state.toss?.live) return;
         data[key] = kind === '1d' ? (result?.bars ?? []) : (result ?? null);
-        if (kind === '1d') data.range52Weeks = result?.range52Weeks;
+        if (kind === '1d') {
+          data.range52Weeks = result?.range52Weeks;
+          data.dailyHistory = result && {
+            bars: result.historyBars ?? result.bars,
+            nextBefore: result.historyBars ? result.nextHistoryBefore : result.nextBefore,
+          };
+          void loadMarketStudies();
+        }
         renderDetail();
         chart();
       })
@@ -1235,6 +1379,8 @@ function renderDetail() {
 function showDetail(value) {
   detailOpen = value;
   detailData = undefined;
+  chartOffset = 0;
+  chartAnchor = undefined;
   if (!value) {
     detailNavigation++;
     rankingQuoteDetail = undefined;
