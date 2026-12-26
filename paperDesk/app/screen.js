@@ -1312,32 +1312,6 @@ $('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
   rankingQuoteDetail = canTrade ? undefined : detail;
   showDetail(true);
 });
-function renderPriceRange(cell, label, range, current) {
-  const low = range?.low;
-  const high = range?.high;
-  if (![low, high].every(Number.isFinite) || high < low) return;
-  const lower = document.createElement('span');
-  const upper = document.createElement('span');
-  const track = document.createElement('span');
-  lower.textContent = detailMoney(low);
-  upper.textContent = detailMoney(high);
-  track.className = 'detail-range-track';
-  if (Number.isFinite(current)) {
-    const position =
-      high === low
-        ? current === low
-          ? 0.5
-          : Number(current > high)
-        : Math.min(1, Math.max(0, (current - low) / (high - low)));
-    track.style.setProperty('--range-position', String(position));
-    track.setAttribute('role', 'img');
-    track.setAttribute('aria-label', label + '에서 현재가 ' + detailMoney(current));
-  } else {
-    track.setAttribute('aria-hidden', 'true');
-  }
-  cell.classList.add('detail-range');
-  cell.replaceChildren(lower, track, upper);
-}
 
 function renderDetail() {
   if (!detailOpen || !state) return;
@@ -1423,18 +1397,7 @@ function renderDetail() {
     ['산업', rankingSummary?.industry ?? '—'],
     ['시가총액', compact(marketCap)],
   ];
-  const stats = $('detail-statistics');
-  const fragment = document.createDocumentFragment();
-  for (const [index, [label, value, priceRange]] of metrics.entries()) {
-    if (index % 2 === 0) fragment.append(document.createElement('div'));
-    const term = document.createElement('dt');
-    const definition = document.createElement('dd');
-    term.textContent = label;
-    definition.textContent = value;
-    if (priceRange) renderPriceRange(definition, label, priceRange, latest);
-    fragment.lastChild.append(term, definition);
-  }
-  stats.replaceChildren(fragment);
+  window.stockDetail.renderStatistics(metrics, latest, detailMoney);
   renderPriceTable();
   const holding = state.account.positions[stock.symbol];
   $('detail-holdings').textContent = holding
@@ -1555,7 +1518,7 @@ function showDetail(value) {
     $('detail-depth').append($('depth'));
     $('remove').hidden = Boolean(rankingQuoteDetail);
     detailRailState ??= { panel: rightPanel, collapsed: railCollapsed };
-    $('right-heading').append($('currency-display'));
+    $('detail-actions').append($('currency-display'));
     openPanel('watch');
     setRailCollapsed(false);
     renderOrder();
