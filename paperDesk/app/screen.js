@@ -230,8 +230,9 @@ function detailMoney(value) {
     ? wonFormat.format(value / 10000) + '원'
     : money(value);
 }
+const usesDailyHistory = () => interval === 0 || typeof interval === 'string';
 function detailBars() {
-  return interval === 0
+  return usesDailyHistory()
     ? (detailData?.daily ?? [])
     : rankingQuoteDetail
       ? (detailData?.minute ?? [])
@@ -288,7 +289,7 @@ function chart() {
   $('chart-study-vwap').disabled = daily;
   const viewport = window.drawChart(
     { ...stock, bars, history: daily ? '토스증권 일봉' : stock.history },
-    daily ? 0 : interval || 1,
+    detailOpen ? interval : interval || 1,
     isLine,
     cursor,
     (value) =>
@@ -315,12 +316,12 @@ function chart() {
     chartOffset = viewport.offset;
   }
   $('chart-history').hidden = !detailOpen;
-  const history = detailData?.[daily ? 'dailyHistory' : 'minuteHistory'];
+  const history = detailData?.[usesDailyHistory() ? 'dailyHistory' : 'minuteHistory'];
   $('chart-load-older').disabled = !history?.nextBefore || Boolean(history?.loading);
   $('chart-history-status').textContent = history?.error ?? '';
 }
 function chartHistoryBars() {
-  const history = detailData?.[interval === 0 ? 'dailyHistory' : 'minuteHistory'];
+  const history = detailData?.[usesDailyHistory() ? 'dailyHistory' : 'minuteHistory'];
   const current = detailBars();
   if (!history) return current;
   const merged = new Map(history.bars.map((bar) => [bar.time, bar]));
@@ -331,15 +332,16 @@ $('chart-scroll').oninput = ({ target }) => {
   chartOffset = Number(target.max) - target.valueAsNumber;
   cursor = null;
   chart();
+  if (target.valueAsNumber === 0) void loadOlderChart();
 };
 $('chart-latest').onclick = () => {
   chartOffset = 0;
   chart();
 };
-$('chart-load-older').onclick = async () => {
+async function loadOlderChart() {
   const data = detailData;
   const requestedInterval = interval;
-  const kind = interval === 0 ? '1d' : '1m';
+  const kind = usesDailyHistory() ? '1d' : '1m';
   const history = data?.[kind === '1d' ? 'dailyHistory' : 'minuteHistory'];
   if (!history?.nextBefore || history.loading) return;
   history.loading = true;
@@ -350,18 +352,33 @@ $('chart-load-older').onclick = async () => {
   history.loading = false;
   if (result) {
     const oldest = history.bars[0]?.time ?? Infinity;
-    history.bars = [...result.bars.filter((bar) => bar.time < oldest), ...history.bars];
-    history.nextBefore = result.bars.length ? result.nextBefore : null;
+    const older = result.bars.filter((bar) => bar.time < oldest);
+    history.bars = [...older, ...history.bars];
+    history.nextBefore =
+      older.length && result.nextBefore && result.nextBefore < history.nextBefore
+        ? result.nextBefore
+        : null;
     if (interval !== requestedInterval) return;
+    if ($('chart-scroll').valueAsNumber === 0) chartOffset = Infinity;
     chart();
-    $('chart-scroll').value = '0';
-    $('chart-scroll').dispatchEvent(new Event('input'));
     void loadMarketStudies();
   } else {
     history.error = '이전 시세를 가져오지 못했어요. 다시 시도해 주세요.';
     chart();
   }
-};
+}
+$('chart-load-older').onclick = loadOlderChart;
+$('plot').addEventListener(
+  'wheel',
+  (event) => {
+    if (!detailOpen || !event.deltaX) return;
+    event.preventDefault();
+    const slider = $('chart-scroll');
+    slider.valueAsNumber = Math.max(0, slider.valueAsNumber + Math.sign(event.deltaX) * 5);
+    slider.dispatchEvent(new Event('input'));
+  },
+  { passive: false },
+);
 $('plot').onclick = () => {
   if (!$('chart-study-anchored').checked || !cursor) return;
   if (!Number.isFinite(window.chartBarAtCursor)) return;
@@ -638,13 +655,13 @@ toggle('tabs', (i) => {
   renderPortfolio();
 });
 toggle('interval', (i) => {
-  interval = [1, 5, 15, 0][i];
+  interval = [1, 5, 15, 0, 'week', 'month'][i];
   chartOffset = 0;
   loadMarketStudies();
   cursor = null;
   chart();
   renderDetail();
-  if (interval && detailData && !detailData.minuteHistory) loadDetailMinute();
+  if (!usesDailyHistory() && detailData && !detailData.minuteHistory) loadDetailMinute();
 });
 toggle('style', (i) => {
   isLine = !!i;
@@ -1250,7 +1267,7 @@ function renderDetail() {
   if (!detailOpen || !state) return;
   const row = rankingQuoteDetail;
   const bars = detailBars();
-  const daily = interval === 0;
+  const daily = usesDailyHistory();
   const isDomestic = row?.market === 'KR';
   $('detail-name').textContent = detailData?.metadata?.name ?? row?.name ?? stock.name;
   $('detail-symbol').textContent = row
@@ -1387,7 +1404,7 @@ function showDetail(value) {
     rankingSummary = undefined;
   }
   const useDaily = value && state.toss?.live;
-  $('detail-daily').hidden = !useDaily;
+  for (const id of ['detail-daily', 'detail-weekly', 'detail-monthly']) $(id).hidden = !useDaily;
   interval = useDaily ? 0 : 1;
   cursor = null;
   [...$('interval').querySelectorAll('button')].forEach((button, i) =>

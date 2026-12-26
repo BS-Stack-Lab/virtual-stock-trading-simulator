@@ -11,8 +11,18 @@ const day = new Intl.DateTimeFormat('en-US', {
 function aggregate(bars, interval) {
   const groups = [];
   const step = interval * 60000;
+  const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
   for (const bar of bars) {
-    const time = Math.floor(bar.time / step) * step;
+    let time = Math.floor(bar.time / step) * step;
+    if (typeof interval === 'string') {
+      const date = calendar.format(bar.time);
+      if (interval === 'month') time = Date.parse(date.slice(0, 7) + '-01T12:00:00Z');
+      else {
+        const tradingDay = new Date(date + 'T12:00:00Z');
+        const daysSinceMonday = (tradingDay.getUTCDay() + 6) % 7;
+        time = tradingDay.setUTCDate(tradingDay.getUTCDate() - daysSinceMonday);
+      }
+    }
     const prev = groups.at(-1);
     if (!prev || prev.time !== time) groups.push({ ...bar, time });
     else {
@@ -49,6 +59,7 @@ window.drawChart = function (
   c.font = '12px Pretendard, -apple-system, "Segoe UI", sans-serif';
   const right = w - 63;
   const daily = interval === 0;
+  const hasDateAxis = daily || typeof interval === 'string';
   const source = daily ? stock.bars : aggregate(stock.bars, interval);
   const visibleCount = Math.max(1, Math.floor(right / 8));
   const maxOffset = Math.max(0, source.length - visibleCount);
@@ -157,7 +168,7 @@ window.drawChart = function (
     if (i % Math.max(1, Math.ceil(bars.length / 5)) === 0) {
       c.fillStyle = '#6b7684';
       c.textAlign = i ? 'center' : 'left';
-      const label = date.format(b.time) + (daily ? '' : ' ' + hour.format(b.time));
+      const label = date.format(b.time) + (hasDateAxis ? '' : ' ' + hour.format(b.time));
       const width = c.measureText(label).width;
       const left = x(i) - (i ? width / 2 : 0);
       if (left >= lastLabelRight + 8) {
@@ -242,7 +253,8 @@ window.drawChart = function (
     line(0, cursor.y, right, cursor.y, '#7c8ca2');
   }
   stamp.textContent =
-    date.format(b.time) + (daily ? '' : ' ' + hour.format(b.time) + (isDomestic ? ' KST' : ' ET'));
+    date.format(b.time) +
+    (hasDateAxis ? '' : ' ' + hour.format(b.time) + (isDomestic ? ' KST' : ' ET'));
   text.innerHTML = ['시', '고', '저', '종', '거래량']
     .map(
       (label, i) =>
