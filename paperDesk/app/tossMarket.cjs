@@ -1,4 +1,10 @@
 const { indicatorSymbols } = require('./marketOverview.cjs');
+const studyResources = {
+  short: 'short-selling',
+  investor: 'investor-trading',
+  lending: 'securities-lending',
+  credit: 'credit-trades',
+};
 const rankingTypes = new Set([
   'TOSS_SECURITIES_TRADING_AMOUNT',
   'TOSS_SECURITIES_TRADING_VOLUME',
@@ -199,6 +205,11 @@ function createClient(
   return {
     authenticate,
     candles,
+    stockStudy: (symbol, kind, until) =>
+      read('/api/v1/stocks/' + symbol + '/' + studyResources[kind], {
+        count: '100',
+        ...(until ? { until } : {}),
+      }),
     orderbook: (symbol) => read('/api/v1/orderbook', { symbol }),
     sectors: () => read('/api/v1/sectors'),
     sectorStocks: (id, marketCountry = 'US') =>
@@ -282,6 +293,14 @@ function liveTransport(signal, fetcher = fetch) {
         (options.method === 'GET' &&
           (((url.pathname === '/api/v1/prices' || url.pathname === '/api/v1/stocks') &&
             /^[A-Z0-9.-]+(?:,[A-Z0-9.-]+){0,199}$/.test(url.searchParams.get('symbols') ?? '')) ||
+            (group === 'stocks' &&
+              /^[A-Z0-9]{6}$/.test(symbol ?? '') &&
+              Object.values(studyResources).includes(resource) &&
+              url.pathname === '/api/v1/stocks/' + symbol + '/' + resource &&
+              (url.searchParams.size === 1 ||
+                (url.searchParams.size === 2 &&
+                  /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('until') ?? ''))) &&
+              url.searchParams.get('count') === '100') ||
             (url.pathname === '/api/v1/stocks/all' &&
               ['NASDAQ', 'NYSE', 'AMEX', 'US_ETC'].includes(url.searchParams.get('market')) &&
               url.searchParams.get('status') === 'ACTIVE') ||

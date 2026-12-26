@@ -31,9 +31,13 @@ window.drawChart = function (
   cursor,
   num,
   isDomestic,
-  { showAverages, showBands, showVolume },
+  { showAverages, showBands, upper, lower, offset: requestedOffset, anchor, marketSeries },
 ) {
-  const canvas = document.querySelector('canvas');
+  window.chartBarAtCursor = undefined;
+  const canvas = document.querySelector('#plot canvas');
+  const studiesRoot = document.querySelector('#chart-studies');
+  const showStudies = lower.length > 0;
+  studiesRoot.hidden = !showStudies;
   const c = canvas.getContext('2d');
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
@@ -46,8 +50,18 @@ window.drawChart = function (
   const right = w - 63;
   const daily = interval === 0;
   const source = daily ? stock.bars : aggregate(stock.bars, interval);
-  const bars = source.slice(-Math.floor(right / 8));
-  const offset = source.length - bars.length;
+  const visibleCount = Math.max(1, Math.floor(right / 8));
+  const maxOffset = Math.max(0, source.length - visibleCount);
+  const scrollOffset = Math.min(requestedOffset, maxOffset);
+  const end = source.length - scrollOffset;
+  const offset = Math.max(0, end - visibleCount);
+  const bars = source.slice(offset, end);
+  const { overlays, studies } = window.chartIndicators.calculate(source, upper, lower, {
+    anchor,
+    daily,
+    isDomestic,
+    marketSeries,
+  });
   const averages = showAverages
     ? [5, 20, 60, 120].map((period) => {
         let sum = 0;
@@ -57,7 +71,7 @@ window.drawChart = function (
             if (i >= period) sum -= source[i - period].close;
             return i >= period - 1 ? sum / period : null;
           })
-          .slice(offset);
+          .slice(offset, end);
       })
     : [];
   const volatility = showBands
@@ -71,7 +85,7 @@ window.drawChart = function (
           );
           return { upper: mean + 2 * deviation, lower: mean - 2 * deviation };
         })
-        .slice(offset)
+        .slice(offset, end)
     : [];
   const bands = showBands
     ? ['upper', 'lower'].map((side) => volatility.map((value) => value?.[side] ?? null))
@@ -94,15 +108,17 @@ window.drawChart = function (
     c.fillStyle = '#8493aa';
     c.textAlign = 'center';
     c.fillText('시세를 기다리고 있습니다', w / 2, h / 2);
-    return;
+    studiesRoot.replaceChildren();
+    studiesRoot.dataset.studies = '';
+    return { maxOffset, offset: scrollOffset };
   }
   const top = 19,
-    bottom = showVolume ? h * 0.72 : h - 34;
-  const visibleOverlays = [...averages, ...bands].flat().filter(Number.isFinite);
+    bottom = h - 34;
+  const extra = overlays.map(({ values }) => values.slice(offset, end));
+  const visibleOverlays = [...averages, ...bands, ...extra].flat().filter(Number.isFinite);
   const min = Math.min(...bars.map((b) => b.low), ...visibleOverlays),
     max = Math.max(...bars.map((b) => b.high), ...visibleOverlays);
   const range = Math.max(200, max - min);
-  const volume = Math.max(1, ...bars.map((b) => b.volume));
   const dx = right / Math.max(16, bars.length);
   const x = (i) => (i + 0.5) * dx;
   const y = (p) => top + ((max - p) / range) * (bottom - top);
@@ -138,15 +154,10 @@ window.drawChart = function (
         Math.max(1, Math.abs(y(b.open) - y(b.close))),
       );
     }
-    if (showVolume) {
-      const height = (b.volume / volume) * 0.13 * h;
-      c.fillStyle = color(b) + '66';
-      c.fillRect(cx - barWidth / 2, h - 24 - height, barWidth, height);
-    }
     if (i % Math.max(1, Math.ceil(bars.length / 5)) === 0) {
       c.fillStyle = '#6b7684';
       c.textAlign = i ? 'center' : 'left';
-      const label = (daily ? date : hour).format(b.time);
+      const label = date.format(b.time) + (daily ? '' : ' ' + hour.format(b.time));
       const width = c.measureText(label).width;
       const left = x(i) - (i ? width / 2 : 0);
       if (left >= lastLabelRight + 8) {
@@ -169,14 +180,51 @@ window.drawChart = function (
     c.fillStyle = gradient;
     c.fill();
   }
-  [...averages, ...bands].forEach((series, index) => {
+  const overlayColors = ['#5364bb', '#bb5a7c', '#526d22', '#237d8f', '#8d62bf', '#b25e21'];
+  const keys = [...new Set(overlays.map(({ key }) => key))];
+  const legend = document.querySelector('#chart-overlay-label');
+  legend.textContent = keys.map((key) => window.chartIndicators.labels.upper[key]).join(' · ');
+  legend.title = legend.textContent;
+  [...averages, ...bands, ...extra].forEach((series, index) => {
     const color =
-      index < averages.length ? ['#179b69', '#f04452', '#e88312', '#9445bf'][index] : '#5364bb';
+      index < averages.length
+        ? ['#179b69', '#f04452', '#e88312', '#9445bf'][index]
+        : index < averages.length + bands.length
+          ? '#5364bb'
+          : overlayColors[
+              keys.indexOf(overlays[index - averages.length - bands.length].key) %
+                overlayColors.length
+            ];
     for (let i = 1; i < series.length; i++) {
       if (series[i - 1] !== null && series[i] !== null)
         line(x(i - 1), y(series[i - 1]), x(i), y(series[i]), color, 1.25);
+      else if (series[i] !== null) {
+        c.fillStyle = color;
+        c.fillRect(x(i) - 1, y(series[i]) - 1, 3, 3);
+      }
     }
   });
+  if (upper.includes('profile') && max > min) {
+    const binCount = 24;
+    const bins = Array(binCount).fill(0);
+    for (const b of bars) {
+      if (b.close < min || b.close > max) continue;
+      bins[Math.min(binCount - 1, Math.floor(((b.close - min) / (max - min)) * binCount))] +=
+        b.volume;
+    }
+    const largest = Math.max(...bins);
+    if (largest > 0)
+      bins.forEach((value, i) => {
+        const size = (value / largest) * right * 0.24;
+        c.fillStyle = '#745ad333';
+        c.fillRect(
+          right - size,
+          y(min + ((i + 1) * (max - min)) / binCount),
+          size,
+          (bottom - top) / binCount - 1,
+        );
+      });
+  }
   c.setLineDash([3, 3]);
   line(0, lastY, right, lastY, color(last) + 'ab');
   c.fillStyle = color(last);
@@ -188,6 +236,7 @@ window.drawChart = function (
   c.fillText(num(last.close), right + 33, lastY + 4);
   const index = cursor ? Math.floor(cursor.x / dx) : -1;
   const b = bars[index] ?? last;
+  window.chartBarAtCursor = bars[index]?.time;
   if (bars[index]) {
     line(x(index), 0, x(index), h - 21, '#7c8ca2');
     line(0, cursor.y, right, cursor.y, '#7c8ca2');
@@ -203,4 +252,82 @@ window.drawChart = function (
         '</b>',
     )
     .join('');
+  renderStudies(studiesRoot, studies, bars, offset, end, right, x, scale);
+  return { maxOffset, offset: scrollOffset };
 };
+
+function renderStudies(root, studies, bars, offset, end, width, x, scale) {
+  const desired = studies.map(({ key }) => key).join(',');
+  if (root.dataset.studies !== desired) {
+    root.dataset.studies = desired;
+    root.replaceChildren(
+      ...studies.map(({ key }) => {
+        const panel = document.createElement('section');
+        const title = document.createElement('h3');
+        const seriesNames = {
+          dmi: '+DI · −DI',
+          macd: 'MACD · 시그널 · 차이',
+          stochastic: '%K · %D',
+          stochasticRsi: '%K · %D',
+        };
+        title.textContent =
+          window.chartIndicators.labels.lower[key] +
+          (seriesNames[key] ? ' (' + seriesNames[key] + ')' : '');
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('aria-label', title.textContent + ' 차트');
+        panel.append(title, canvas);
+        return panel;
+      }),
+    );
+  }
+  studies.forEach(({ key, series }, index) => {
+    const canvas = root.children[index]?.querySelector('canvas');
+    if (!canvas) return;
+    const panelWidth = canvas.clientWidth;
+    const height = 74;
+    canvas.width = panelWidth * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    const visible = series.map((values) => values.slice(offset, end));
+    const values = visible.flat().filter(Number.isFinite);
+    ctx.font = '11px Pretendard, sans-serif';
+    if (!values.length) {
+      ctx.fillStyle = '#6b7684';
+      ctx.fillText('표시할 데이터가 없어요', 8, 24);
+      return;
+    }
+    const min = key === 'volume' ? 0 : Math.min(...values);
+    const max = Math.max(...values);
+    const y = (v) => 6 + ((max - v) / (max - min || 1)) * (height - 17);
+    const colors = ['#5364bb', '#e88312', '#179b69'];
+    const drawX = (i) => (x(i) * panelWidth) / (width + 63);
+    if (key === 'volume') {
+      visible[0].forEach((value, i) => {
+        if (!Number.isFinite(value)) return;
+        ctx.fillStyle = bars[i].close >= bars[i].open ? '#f0445280' : '#3182f680';
+        ctx.fillRect(drawX(i) - 2, y(value), 4, Math.max(0, height - 11 - y(value)));
+      });
+    } else
+      visible.forEach((line, index) => {
+        ctx.beginPath();
+        ctx.strokeStyle = colors[index % colors.length];
+        let connected = false;
+        line.forEach((value, i) => {
+          if (!Number.isFinite(value)) {
+            connected = false;
+            return;
+          }
+          if (connected) ctx.lineTo(drawX(i), y(value));
+          else ctx.moveTo(drawX(i), y(value));
+          connected = true;
+        });
+        ctx.stroke();
+      });
+    const axis = new Intl.NumberFormat('ko-KR', { notation: 'compact', maximumFractionDigits: 2 });
+    ctx.fillStyle = '#6b7684';
+    ctx.textAlign = 'right';
+    ctx.fillText(axis.format(max), panelWidth - 5, 13);
+    ctx.fillText(axis.format(min), panelWidth - 5, height - 4);
+  });
+}

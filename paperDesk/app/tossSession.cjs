@@ -22,16 +22,21 @@ async function detailDailyCandles(source, symbol, currency, isCurrent) {
   if (!first.bars.length) return first;
   const cutoff = marketDate(first.bars.at(-1).time) - 364;
   let history = first.bars;
+  let nextHistoryBefore = first.nextBefore;
   if (marketDate(history[0].time) > cutoff && first.nextBefore && isCurrent()) {
     const previous = await source
       .candles(symbol, first.nextBefore, 100, '1d', currency)
       .catch(() => null);
-    if (previous) history = [...previous.bars, ...history];
+    if (previous) {
+      history = [...previous.bars, ...history];
+      nextHistoryBefore = previous.nextBefore;
+    }
   }
-  if (marketDate(history[0].time) > cutoff) return first;
+  const result = { ...first, historyBars: history, nextHistoryBefore };
+  if (marketDate(history[0].time) > cutoff) return result;
   const year = history.filter(({ time }) => marketDate(time) >= cutoff);
   return {
-    ...first,
+    ...result,
     range52Weeks: {
       low: Math.min(...year.map(({ low }) => low)),
       high: Math.max(...year.map(({ high }) => high)),
@@ -512,9 +517,31 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             !source ||
             !/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(input?.symbol ?? '') ||
             !['KRW', 'USD'].includes(input?.currency) ||
-            !['1d', '1m', 'book', 'stock'].includes(input?.kind)
+            !['1d', '1m', 'book', 'stock', 'short', 'investor', 'lending', 'credit'].includes(
+              input?.kind,
+            )
           )
             throw Error('DATA_UNAVAILABLE');
+          if (
+            input.before !== undefined &&
+            (!['1d', '1m'].includes(input.kind) ||
+              typeof input.before !== 'string' ||
+              !/(?:Z|[+-]\d\d:\d\d)$/.test(input.before) ||
+              !Number.isFinite(Date.parse(input.before)))
+          )
+            throw Error('DATA_UNAVAILABLE');
+          if (['short', 'investor', 'lending', 'credit'].includes(input.kind)) {
+            if (
+              input.currency !== 'KRW' ||
+              !/^[A-Z0-9]{6}$/.test(input.symbol) ||
+              (input.until !== undefined &&
+                (typeof input.until !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.until)))
+            )
+              throw Error('DATA_UNAVAILABLE');
+            const result = await source.stockStudy(input.symbol, input.kind, input.until);
+            if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
+            return result;
+          }
           if (input.kind === 'stock') {
             const stocks = await source.stocks([input.symbol]);
             if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
@@ -531,14 +558,14 @@ function createSession({ getAccount, commit, selected, active, publish }) {
           const result =
             input.kind === 'book'
               ? await source.orderbook(input.symbol)
-              : input.kind === '1d'
+              : input.kind === '1d' && !input.before
                 ? await detailDailyCandles(
                     source,
                     input.symbol,
                     input.currency,
                     () => live && source === client,
                   )
-                : await source.candles(input.symbol, undefined, 200, '1m', input.currency);
+                : await source.candles(input.symbol, input.before, 200, input.kind, input.currency);
           if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
           return result;
         }),

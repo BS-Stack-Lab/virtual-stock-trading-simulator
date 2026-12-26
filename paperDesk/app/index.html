@@ -8,6 +8,7 @@
     />
     <title>PaperDesk · 미국 주식 모의투자</title>
     <link rel="stylesheet" href="style.css" />
+    <script defer src="chartIndicators.js"></script>
     <script defer src="chart.js"></script>
     <script defer src="marketOverview.js"></script>
     <script defer src="screen.js"></script>
@@ -235,9 +236,13 @@
           <details id="chart-settings">
             <summary>차트 설정</summary>
             <fieldset aria-label="차트 지표">
+              <div class="chart-study-heading">상단 지표</div>
               <label><input type="checkbox" id="chart-sma" checked /> 일봉 이동평균선</label>
               <label><input type="checkbox" id="chart-bands" /> 볼린저 밴드 (20, 2)</label>
+              <div id="chart-upper"></div>
+              <div class="chart-study-heading">하단 지표</div>
               <label><input type="checkbox" id="chart-volume" checked /> 거래량</label>
+              <div id="chart-lower"></div>
             </fieldset>
           </details>
           <div id="style" class="switch">
@@ -252,7 +257,22 @@
           </div>
         </nav>
         <div id="ohlc"></div>
-        <div id="plot"><canvas aria-label="가격 및 거래량 차트"></canvas></div>
+        <div id="chart-overlay-label"></div>
+        <div id="plot"><canvas aria-label="가격 차트"></canvas></div>
+        <div id="chart-history" hidden>
+          <button id="chart-load-older" type="button">이전 데이터</button>
+          <input
+            id="chart-scroll"
+            type="range"
+            min="0"
+            max="0"
+            value="0"
+            aria-label="차트 표시 구간"
+          />
+          <button id="chart-latest" type="button">최신</button>
+          <small id="chart-history-status" role="status"></small>
+        </div>
+        <div id="chart-studies"></div>
       </section>
       <aside id="right-pane" aria-label="투자 사이드바">
         <div id="right-content">
