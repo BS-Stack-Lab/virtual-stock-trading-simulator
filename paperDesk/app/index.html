@@ -70,6 +70,7 @@
           <div class="detail-identity">
             <h1 id="detail-name"></h1>
             <small id="detail-symbol"></small>
+            <button type="button" id="detail-memo">메모 작성</button>
           </div>
           <div class="detail-price-line">
             <strong id="detail-price"></strong><b id="detail-change"></b>
@@ -77,7 +78,16 @@
         </div>
         <div class="detail-summary-tools">
           <dl id="detail-statistics" aria-label="종목 시세 요약"></dl>
-          <div id="detail-actions" class="detail-summary-actions"></div>
+          <div id="detail-actions" class="detail-summary-actions">
+            <button
+              type="button"
+              id="detail-alert"
+              aria-label="가격 알림 설정"
+              title="가격 알림 설정"
+            >
+              <img src="icons/detail-alert.svg" alt="" />
+            </button>
+          </div>
         </div>
         <div class="detail-navigation">
           <span>차트 · 호가</span>
@@ -373,6 +383,13 @@
             ><button id="right-trade">가상 주문 열기</button>
           </div>
           <small id="right-feed-note" hidden></small>
+          <div id="detail-watch-intro" hidden>
+            <section class="detail-watch-card" aria-label="토스증권 AI">
+              <strong><img src="icons/detail-ai.svg" alt="" />토스증권 AI</strong>
+              <p>공개 API에서 AI 요약을 제공하지 않아요.</p>
+            </section>
+            <h3>관심 종목</h3>
+          </div>
           <div id="right-list" hidden></div>
           <label id="right-sort-label" hidden
             >정렬
@@ -428,6 +445,7 @@
           <form id="order">
             <div class="row detail-order-kind">
               <b>주문 유형</b>
+              <span id="detail-market-order" hidden>시장가</span>
               <div class="switch" id="kind">
                 <button type="button" class="active">시장가</button
                 ><button type="button">지정가</button>
@@ -446,7 +464,7 @@
                 placeholder="시장 최우선 가격"
               /><span>USD</span>
             </div>
-            <label for="qty">주문 수량</label>
+            <label for="qty">수량</label>
             <div class="field detail-order-field">
               <button id="minus" type="button" aria-label="한 주 빼기">−</button
               ><input
@@ -467,7 +485,7 @@
               <span id="capacityLabel"></span><b id="capacity"></b>
             </div>
             <div class="row detail-order-estimate">
-              <b>예상 주문 금액</b><strong id="estimate"></strong>
+              <b>총 주문 금액</b><strong id="estimate"></strong>
             </div>
             <button id="submit"></button>
             <small>실제 돈이 나가지 않아요</small>
@@ -485,6 +503,34 @@
         </section>
       </aside>
     </main>
+    <dialog id="detail-preference-dialog" aria-labelledby="detail-preference-title">
+      <form id="detail-preference-form">
+        <h2 id="detail-preference-title"></h2>
+        <label id="detail-memo-field" hidden
+          >종목 메모
+          <textarea id="detail-memo-text" maxlength="2000" rows="5"></textarea>
+        </label>
+        <div id="detail-alert-field" hidden>
+          <label
+            >알림 가격 (<span id="detail-alert-currency"></span>)
+            <input id="detail-alert-price" type="number" step="any" min="0.0001" />
+          </label>
+          <label
+            >조건
+            <select id="detail-alert-direction">
+              <option value="above">이상</option>
+              <option value="below">이하</option>
+            </select>
+          </label>
+          <small>앱에서 이 종목 상세를 보고 있을 때 알려드려요.</small>
+        </div>
+        <div class="detail-dialog-actions">
+          <button type="button" id="detail-preference-remove">삭제</button>
+          <button type="button" id="detail-preference-cancel">취소</button>
+          <button type="submit">저장</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="my-page-dialog" aria-labelledby="profile-title">
       <button class="close" aria-label="닫기">×</button>
       <h2 id="profile-title">설정</h2>

@@ -475,3 +475,126 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+#detail-memo {
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: var(--fill-neutral-weak);
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#detail-alert {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+}
+#detail-alert[aria-pressed='true'] {
+  background: var(--blue50);
+}
+#detail-preference-dialog form,
+#detail-preference-dialog label,
+#detail-alert-field {
+  display: grid;
+  gap: 8px;
+}
+#detail-preference-dialog form {
+  min-width: min(340px, 75vw);
+  gap: 12px;
+}
+#detail-preference-dialog :is(textarea, input, select) {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+#detail-preference-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.detail-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.detail-dialog-actions button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--fill-neutral-weak);
+}
+.detail-watch-card {
+  min-height: 54px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.detail-watch-card strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--blue700);
+}
+.detail-watch-card p {
+  margin: 4px 0 0;
+  color: var(--dim);
+}
+#detail-watch-intro h3 {
+  margin: 0;
+  padding: 16px 12px 4px;
+  font-size: 13px;
+}
+#workspace.symbol-detail .watch-emblem {
+  font-size: 9px;
+  font-weight: 700;
+}
+#detail-order-stack #order > .detail-order-kind {
+  display: grid;
+  grid-template-columns: subgrid;
+  margin: 0;
+}
+#detail-market-order {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+#detail-order-stack #order > .detail-order-estimate {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+#detail-order-stack #estimate {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: right;
+}
+#detail-order-stack #percent button {
+  border-radius: 8px;
+}
+
+#workspace.symbol-detail #right-list .ranking-favorite-item {
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+}
+#detail-actions #remove {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  margin-left: 0;
+  padding: 0;
+  place-items: center;
+  font-size: 0;
+}
+#detail-actions #remove::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: var(--dim);
+  mask: url('icons/ranking-heart.svg') center / contain no-repeat;
+}
+#detail-actions #remove[aria-pressed='true']::before {
+  background: #803bee;
+}

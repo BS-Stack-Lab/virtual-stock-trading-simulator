@@ -196,6 +196,7 @@ function renderOrder() {
   const toss = state.mode === 'toss';
   $('depth').hidden = toss;
   $('kind').hidden = toss;
+  $('detail-market-order').hidden = !(toss && detailOpen);
   if (!isLimit) suggest(null);
   $('ticker').textContent = stock.symbol;
   for (const side of ['ask', 'bid']) {
@@ -446,6 +447,7 @@ function render(next) {
   $('clock').textContent = '뉴욕 ' + time.format(now) + ' ET';
   $('korea-clock').textContent = '한국 ' + koreaTime.format(now) + ' KST';
   $('remove').textContent = state.watch.includes(stock.symbol) ? '★' : '☆';
+  $('remove').setAttribute('aria-pressed', String(state.watch.includes(stock.symbol)));
   $('remove').title = state.watch.includes(stock.symbol)
     ? '관심 종목에서 삭제'
     : '관심 종목에 추가';
@@ -634,6 +636,20 @@ $('results').onscroll = (event) => {
     }),
 );
 $('remove').onclick = async () => {
+  const row = detailOpen && rankingQuoteDetail;
+  if (row) {
+    const saved = (state.rankingFavorites ?? []).some(
+      (favorite) => favorite.market === row.market && favorite.symbol === row.symbol,
+    );
+    const error = await action('ranking-favorite', {
+      market: row.market,
+      symbol: row.symbol,
+      name: $('detail-name').textContent,
+      saved: !saved,
+    });
+    if (error) notify(error);
+    return;
+  }
   const saved = state.watch.includes(stock.symbol);
   const error = await action(saved ? 'remove' : 'add', stock.symbol);
   notify(error || (saved ? '관심 종목에서 삭제했어요' : '관심 종목에 추가했어요'));
@@ -999,6 +1015,7 @@ function renderRight() {
   $('right-summary').hidden = rightPanel !== 'invest';
   $('right-cash').textContent = money(state.account.cash);
   const list = $('right-list');
+  $('detail-watch-intro').hidden = !(detailOpen && rightPanel === 'watch');
   list.hidden = ['invest', 'order'].includes(rightPanel);
   $('right-pane').classList.toggle('watch-panel', rightPanel === 'watch' && !detailOpen);
   $('right-sort-label').hidden = rightPanel !== 'live';
@@ -1053,11 +1070,7 @@ function renderRight() {
     button.dataset.sideSymbol = symbol;
     const name = document.createElement('span');
     name.textContent = item?.name ?? symbol;
-    const emblem = document.createElement('span');
-    emblem.className = 'watch-emblem';
-    emblem.setAttribute('aria-hidden', 'true');
-    emblem.title = '토스증권 공개 API에서 로고를 제공하지 않아요';
-    emblem.textContent = '·';
+    const emblem = window.stockDetail.stockEmblem(detailOpen ? symbol : '·');
     const value = document.createElement('span');
     value.className = 'watch-value';
     const latest = state.toss?.quotes?.[symbol] ?? (item && price(item));
@@ -1081,6 +1094,7 @@ function renderRight() {
       label.textContent = favorite.name + ' · ' + favorite.symbol;
       const market = document.createElement('small');
       market.textContent = favorite.market === 'KR' ? '국내' : '해외';
+      if (detailOpen) row.append(window.stockDetail.stockEmblem(favorite.symbol));
       row.append(label, market);
       rows.push(row);
     }
@@ -1323,6 +1337,13 @@ function renderDetail() {
     ? row.symbol + (isDomestic ? ' · 국내 · KRW' : ' · 미국 · USD')
     : stock.symbol + ' · ' + stock.exchange + ' · USD';
   $('detail-price').textContent = row?.price ?? money(price(stock));
+  if (row) {
+    const saved = (state.rankingFavorites ?? []).some(
+      (favorite) => favorite.market === row.market && favorite.symbol === row.symbol,
+    );
+    $('remove').setAttribute('aria-pressed', String(saved));
+    $('remove').title = saved ? '관심 종목에서 삭제' : '관심 종목에 추가';
+  }
   const change = rankingSummary?.change ?? rate(stock.rate);
   $('detail-change').textContent = change;
   $('detail-change').className = tone(parseFloat(change));
@@ -1398,6 +1419,12 @@ function renderDetail() {
     ['시가총액', compact(marketCap)],
   ];
   window.stockDetail.renderStatistics(metrics, latest, detailMoney);
+  window.stockDetail.renderPreferences({
+    symbol: row?.symbol ?? stock.symbol,
+    currency: isDomestic ? 'KRW' : 'USD',
+    price: state.toss?.live && latest > 0 ? latest / 10000 : NaN,
+    notify,
+  });
   renderPriceTable();
   const holding = state.account.positions[stock.symbol];
   $('detail-holdings').textContent = holding
@@ -1516,7 +1543,7 @@ function showDetail(value) {
     if (useDaily) openDetailData();
     $('detail-actions').append($('remove'));
     $('detail-depth').append($('depth'));
-    $('remove').hidden = Boolean(rankingQuoteDetail);
+    $('remove').hidden = false;
     detailRailState ??= { panel: rightPanel, collapsed: railCollapsed };
     $('detail-actions').append($('currency-display'));
     openPanel('watch');
