@@ -30,20 +30,28 @@ const answer = (order) => ({
   eligibleBarAt: order.eligibleBarAt,
 });
 
-function submit(account, request, now, session = { open: OPEN, close: CLOSE }) {
-  const { requestId, instrumentId, side, qty } = request;
+function submit(account, request, now, session = { open: OPEN, close: CLOSE }, usdKrw) {
+  const { requestId, instrumentId, side, qty, limit = 0 } = request;
   if (
     typeof requestId !== 'string' ||
     !/^[a-zA-Z0-9-]{1,80}$/.test(requestId) ||
     !['buy', 'sell'].includes(side) ||
     !Number.isSafeInteger(qty) ||
     qty < 1 ||
-    qty > 100000
+    qty > 100000 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 0 ||
+    limit > (usdKrw ? 100000000 : 1000000) * 10000
   )
     throw Error('INVALID_ORDER');
   const existing = account.orders.find((order) => order.requestId === requestId);
   if (existing) {
-    if (existing.symbol !== instrumentId || existing.side !== side || existing.qty !== qty)
+    if (
+      existing.symbol !== instrumentId ||
+      existing.side !== side ||
+      existing.qty !== qty ||
+      (existing.limit ?? 0) !== limit
+    )
       throw Error('INVALID_ORDER');
     return answer(existing);
   }
@@ -62,7 +70,8 @@ function submit(account, request, now, session = { open: OPEN, close: CLOSE }) {
     eligibleBarAt,
     sessionClose: session.close,
     remaining: qty,
-    limit: 0,
+    limit,
+    ...(usdKrw && { usdKrw }),
     amount: 0,
     state: 'pending',
   };
@@ -84,7 +93,7 @@ function cancel(account, id) {
 
 function settle(account, instrumentId, bars, now) {
   let changed = false;
-  const byStart = new Map(bars.map((bar) => [bar.time, bar]));
+  const confirmed = bars.filter((bar) => bar.end <= now).sort((a, b) => a.time - b.time);
   for (const order of account.orders) {
     if (order.state !== 'pending' || order.symbol !== instrumentId) continue;
     const expires = (order.sessionClose ?? CLOSE) + (account.source === 'live' ? MINUTE : 0);
@@ -93,8 +102,15 @@ function settle(account, instrumentId, bars, now) {
       changed = true;
       continue;
     }
-    const bar = byStart.get(order.eligibleBarAt);
-    if (!bar || bar.end > now) {
+    const buy = order.side === 'buy';
+    const limit = order.limit;
+    const bar = confirmed.find((candidate) => {
+      if (candidate.time < order.eligibleBarAt || candidate.end > (order.sessionClose ?? CLOSE))
+        return false;
+      if (!limit) return candidate.time === order.eligibleBarAt;
+      return buy ? candidate.low <= limit : candidate.high >= limit;
+    });
+    if (!bar) {
       if (now >= expires) {
         close(order, 'expired', '적격 분봉 미확인');
         changed = true;
@@ -102,9 +118,14 @@ function settle(account, instrumentId, bars, now) {
       continue;
     }
     changed = true;
-    const amount = bar.open * order.qty;
+    const nativePrice = limit
+      ? buy
+        ? Math.min(bar.open, limit)
+        : Math.max(bar.open, limit)
+      : bar.open;
+    const priceUnits = order.usdKrw ? Math.round(nativePrice / order.usdKrw) : nativePrice;
+    const amount = priceUnits * order.qty;
     const position = account.positions[instrumentId] ?? { shares: 0, cost: 0 };
-    const buy = order.side === 'buy';
     const cash = account.cash + (buy ? -amount : amount);
     const shares = position.shares + (buy ? order.qty : -order.qty);
     const allocated = buy ? 0 : Math.round(position.cost * (order.qty / position.shares));
@@ -126,7 +147,8 @@ function settle(account, instrumentId, bars, now) {
     account.fills.push({
       orderId: order.id,
       qty: order.qty,
-      priceUnits: bar.open,
+      priceUnits,
+      ...(order.usdKrw && { nativePriceUnits: nativePrice, currency: 'KRW' }),
       barAtUtc: bar.time,
       recordedAtUtc: now,
       source: account.source === 'live' ? 'toss-candle-live' : SOURCE,

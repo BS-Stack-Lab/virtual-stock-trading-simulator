@@ -434,7 +434,8 @@
             ><button type="button" id="paper-new">계좌 추가</button>
           </div>
           <div id="side" class="switch">
-            <button class="active">매수</button><button>매도</button>
+            <button class="active" aria-pressed="true">매수</button
+            ><button aria-pressed="false">매도</button>
           </div>
           <div id="depth">
             <div><span>최우선 호가</span><span>가격</span><span>잔량</span></div>
@@ -444,25 +445,25 @@
           <small id="age"></small>
           <form id="order">
             <div class="row detail-order-kind">
-              <b>주문 유형</b>
-              <span id="detail-market-order" hidden>시장가</span>
+              <b>주문 가격</b>
+
               <div class="switch" id="kind">
-                <button type="button" class="active">시장가</button
-                ><button type="button">지정가</button>
+                <button type="button" class="active" aria-pressed="true">시장가</button
+                ><button type="button" aria-pressed="false">지정가</button>
               </div>
             </div>
-            <label for="limit">주문 가격</label>
+            <label for="limit">가격</label>
             <div class="field detail-order-field">
               <input
                 type="number"
                 id="limit"
                 step="0.0001"
                 min="0.0001"
-                max="1000000"
+                max="100000000"
                 disabled
                 required
                 placeholder="시장 최우선 가격"
-              /><span>USD</span>
+              /><span id="order-currency">USD</span>
             </div>
             <label for="qty">수량</label>
             <div class="field detail-order-field">
