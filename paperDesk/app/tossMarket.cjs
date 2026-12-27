@@ -156,12 +156,13 @@ function createClient(
       adjusted: 'false',
     });
     if (before) query.set('before', before);
-    const key = '/api/v1/candles?' + query;
+    const path = '/api/v1/candles?' + query;
+    const key = currency + ':' + path;
     if (!pending.has(key))
       pending.set(
         key,
         (async () => {
-          const result = await read(key);
+          const result = await read(path);
           const bars = parseCandles(result, currency, interval);
           const cursor = result.nextBefore;
           const nextBefore =

@@ -14,6 +14,16 @@ const errors = new Set([
   'MARKET_CLOSED',
 ]);
 
+const domestic = (symbol) => /^[0-9][A-Z0-9]{5}$/.test(symbol);
+const candleCurrency = (symbol) => (domestic(symbol) ? 'KRW' : 'USD');
+function tradingSession(symbol, now) {
+  if (!domestic(symbol)) return usSession(now);
+  // KRX regular hours. Submission also requires fresh bars from this session.
+  const korea = new Date(now + 9 * 3600000);
+  if ([0, 6].includes(korea.getUTCDay())) return null;
+  const open = Date.UTC(korea.getUTCFullYear(), korea.getUTCMonth(), korea.getUTCDate());
+  return { open, close: open + 390 * market.MINUTE };
+}
 const brokerSymbol = (instrumentId) => instrumentId.replace('/', '.');
 const marketDate = (time) => Math.floor((time + 9 * 3600000) / 86400000);
 
@@ -55,6 +65,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     generation = 0;
   let status = '대기';
   let directory = new Map();
+  const domesticDirectory = new Map();
   let directoryRequest;
   let directoryExpires = 0;
   const marketDirectories = new Map();
@@ -236,7 +247,8 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     if (listRequest) return;
     const source = client;
     const batch = catalogQueue.shift();
-    const symbols = batch?.symbols ?? catalogSymbols;
+    const holdings = Object.keys(getAccount().positions).filter(domestic);
+    const symbols = batch?.symbols ?? [...new Set([...catalogSymbols, ...holdings])];
     const epoch = catalogEpoch;
     const now = Date.now();
     const tasks = [];
@@ -266,7 +278,9 @@ function createSession({ getAccount, commit, selected, active, publish }) {
               symbols.flatMap((id) => {
                 const row = bySymbol.get(brokerSymbol(id));
                 const units = Math.round(Number(row?.lastPrice) * 10000);
-                return row?.currency === 'USD' && Number.isSafeInteger(units) && units > 0
+                return row?.currency === candleCurrency(id) &&
+                  Number.isSafeInteger(units) &&
+                  units > 0
                   ? [[id, units]]
                   : [[id, quotes[id] ?? null]];
               }),
@@ -363,7 +377,10 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       for (const id of new Set([instrument, ...due])) {
         if (epoch !== generation) return;
         try {
-          pages.set(id, await source.candles(brokerSymbol(id), undefined, 200));
+          pages.set(
+            id,
+            await source.candles(brokerSymbol(id), undefined, 200, '1m', candleCurrency(id)),
+          );
         } catch (error) {
           failures.set(id, error);
         }
@@ -411,6 +428,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       controller = undefined;
       client = undefined;
       directory = new Map();
+      domesticDirectory.clear();
       directoryRequest = undefined;
       directoryExpires = 0;
       marketDirectories.clear();
@@ -433,7 +451,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     refreshList,
     refreshIndustries,
     loadDirectory,
-    directoryEntry: (symbol) => directory.get(symbol),
+    directoryEntry: (symbol) => directory.get(symbol) ?? domesticDirectory.get(symbol),
     setCatalog(symbols, reset) {
       if (reset) {
         catalogEpoch++;
@@ -451,7 +469,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
     snapshot() {
       const currentPage = symbol === selected() ? page : null;
       const now = live ? Date.now() : clock;
-      const session = live ? usSession(now) : FIXTURE_SESSION;
+      const session = live ? tradingSession(selected(), now) : FIXTURE_SESSION;
       const eligible = Math.floor(now / market.MINUTE) * market.MINUTE + market.MINUTE;
       const last = currentPage?.bars.at(-1);
       const canTrade =
@@ -459,6 +477,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         now >= session.open &&
         eligible < session.close &&
         !!last &&
+        (!domestic(selected()) || fx?.until > now) &&
         (!live ||
           (last.time >= session.open &&
             now - last.end <= 3 * market.MINUTE &&
@@ -499,6 +518,19 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             (Array.isArray(details) ? details : []).map((row) => [row.symbol, row]),
           );
           if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
+          if (currency === 'KRW') {
+            for (const row of rows.filter((row) => domestic(row.symbol))) {
+              const name = metadata.get(row.symbol)?.name ?? row.name;
+              const nativePrice = Math.round(Number(row.price?.lastPrice) * 10000);
+              if (Number.isSafeInteger(nativePrice) && nativePrice > 0)
+                quotes[row.symbol] = nativePrice;
+              domesticDirectory.set(row.symbol, {
+                symbol: row.symbol,
+                name: name || row.symbol,
+                exchange: 'KRX',
+              });
+            }
+          }
           return {
             rankedAt: result.rankedAt,
             rows: rows.map((row) => ({
@@ -596,7 +628,13 @@ function createSession({ getAccount, commit, selected, active, publish }) {
                 !Number.isFinite(Date.parse(input.before))))
           )
             throw Error('DATA_UNAVAILABLE');
-          return client.candles(brokerSymbol(input.instrumentId), input.before, input.limit ?? 100);
+          return client.candles(
+            brokerSymbol(input.instrumentId),
+            input.before,
+            input.limit ?? 100,
+            '1m',
+            candleCurrency(input.instrumentId),
+          );
         }),
       'paper:submit': (input) =>
         external(() => {
@@ -604,7 +642,10 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             !active() ||
             input?.instrumentId !== selected() ||
             input.accountId !== getAccount().id ||
-            !/^[A-Z][A-Z0-9.-]*$/.test(brokerSymbol(input.instrumentId))
+            !(
+              /^[A-Z][A-Z0-9.-]*$/.test(brokerSymbol(input.instrumentId)) ||
+              (live && domesticDirectory.has(input.instrumentId))
+            )
           )
             throw Error('INVALID_ORDER');
           const now = live ? Date.now() : clock;
@@ -615,7 +656,13 @@ function createSession({ getAccount, commit, selected, active, publish }) {
           )
             throw Error('MARKET_CLOSED');
           return change((account) =>
-            orders.submit(account, input, now, live ? usSession(now) : FIXTURE_SESSION),
+            orders.submit(
+              account,
+              input,
+              now,
+              live ? tradingSession(selected(), now) : FIXTURE_SESSION,
+              domestic(selected()) ? fx?.rate : undefined,
+            ),
           );
         }),
       'paper:cancel': (input) =>

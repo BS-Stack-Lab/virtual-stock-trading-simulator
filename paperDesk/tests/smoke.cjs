@@ -442,8 +442,18 @@ async function run() {
       await marker.evaluate((track) => track.style.getPropertyValue('--range-position')),
       '1',
     );
-    assert.equal(await page.locator('#detail-order-unavailable').isVisible(), true);
-    assert.equal(await page.locator('#ticket').isVisible(), false);
+    assert.equal(await page.locator('#detail-order-unavailable').isVisible(), false);
+    assert.equal(await page.locator('#ticket').isVisible(), true);
+    assert.equal(await page.locator('#order-currency').innerText(), '원');
+    await click('#kind button:last-child');
+    await page.locator('#limit').fill('100000');
+    await page.locator('#qty').fill('2');
+    await click('#plus');
+    assert.equal(await page.locator('#estimate').innerText(), '300,000원');
+    await click('#minus');
+    assert.equal(await page.locator('#estimate').innerText(), '200,000원');
+    await click('#kind button:first-child');
+    assert.ok(await page.locator('#limit').isDisabled());
     await click('#detail-back');
     await page.locator('.ranking-name').filter({ hasText: 'AAAP' }).click();
     await page.locator('#detail-symbol').filter({ hasText: 'AAAP' }).waitFor();

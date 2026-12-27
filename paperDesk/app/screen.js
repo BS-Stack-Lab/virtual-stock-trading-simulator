@@ -29,7 +29,18 @@ const monthDay = new Intl.DateTimeFormat('en-US', {
   month: '2-digit',
   day: '2-digit',
 });
-const price = (s) => s.bars.at(-1)?.close;
+const isDomesticSymbol = (symbol) => /^[0-9][A-Z0-9]{5}$/.test(symbol);
+const domesticTicket = () => state.toss?.live && isDomesticSymbol(stock.symbol);
+const detailOrderUnavailable = () =>
+  Boolean(rankingQuoteDetail && (!domesticTicket() || rankingQuoteDetail.symbol !== stock.symbol));
+const price = (s, symbol = s?.symbol) => {
+  if (state.toss?.live && isDomesticSymbol(symbol)) {
+    const native = s?.bars.at(-1)?.close ?? state.toss.quotes[symbol];
+    const fx = state.toss.exchangeRate ?? state.toss.lastExchangeRate;
+    return validRate(fx) && native > 0 ? Math.round(native / fx) : undefined;
+  }
+  return s?.bars.at(-1)?.close;
+};
 const logo = (s) =>
   '<span class="logo ' +
   s.symbol +
@@ -62,7 +73,10 @@ function toggle(id, fn) {
   buttons.forEach(
     (button, index) =>
       (button.onclick = () => {
-        buttons.forEach((b) => b.classList.toggle('active', b === button));
+        buttons.forEach((b) => {
+          b.classList.toggle('active', b === button);
+          if (id === 'kind' || id === 'side') b.setAttribute('aria-pressed', String(b === button));
+        });
         fn(index);
       }),
   );
@@ -122,14 +136,15 @@ function renderPortfolio() {
   let net = a.cash;
   const rows = positions.map(([symbol, p]) => {
     const s = state.stocks.find((item) => item.symbol === symbol);
-    const value = price(s) * p.shares;
+    const current = price(s, symbol);
+    const value = Number.isFinite(current) ? current * p.shares : p.cost;
     net += value;
     return [
       '<button data-symbol="' + symbol + '">' + symbol + '</button>',
       p.shares + '주',
       money(p.cost / p.shares),
-      money(price(s)),
-      money(value),
+      money(current),
+      money(Number.isFinite(current) ? value : undefined),
       '<b class="' + tone(value - p.cost) + '">' + signed(value - p.cost) + '</b>',
     ];
   });
@@ -155,7 +170,11 @@ function renderPortfolio() {
         monthDay.format(o.at) + ' ' + time.format(o.at),
         o.symbol,
         o.side === 'buy' ? '<b class="up">매수</b>' : '<b class="down">매도</b>',
-        o.limit ? quotePrice(o.limit) : '시장가',
+        o.limit
+          ? o.usdKrw
+            ? wonFormat.format(o.limit / 10000) + '원'
+            : quotePrice(o.limit)
+          : '시장가',
         o.qty - o.remaining + '/' + o.qty,
         quotePrice(o.amount / (o.qty - o.remaining)),
         recordStatus(o),
@@ -179,25 +198,47 @@ function renderPortfolio() {
       : empty,
   );
 }
+function marketOrderPrice() {
+  if (!state.toss?.live) return isBuy ? stock.book?.ask : stock.book?.bid;
+  const detailSymbol = stock.symbol.replace('/', '.');
+  const book = detailOpen && detailData?.symbol === detailSymbol ? detailData.book : undefined;
+  const best = Number(book?.[isBuy ? 'asks' : 'bids']?.[0]?.price);
+  if (best > 0) return Math.round(best * 10000);
+  const rank =
+    detailOpen && rankingSummary?.symbol === detailSymbol ? rankingSummary.nativePrice : null;
+  return (
+    stock.bars.at(-1)?.close ??
+    state.toss.quotes[stock.symbol] ??
+    (rank > 0 ? Math.round(rank * 10000) : undefined)
+  );
+}
 function unitPrice() {
   if (isLimit) return Math.round($('limit').valueAsNumber * 10000);
-  return isBuy ? stock.book?.ask : stock.book?.bid;
+  return marketOrderPrice();
 }
 function maximum() {
+  const native = unitPrice();
+  const fx = state.toss?.exchangeRate;
+  const unit = domesticTicket() ? (validRate(fx) ? Math.round(native / fx) : NaN) : native;
   return isBuy
-    ? unitPrice() > 0
-      ? Math.min(100000, Math.floor(state.funds.cash / unitPrice()))
+    ? unit > 0
+      ? Math.min(100000, Math.max(0, Math.floor(state.funds.cash / unit)))
       : 0
     : state.funds.shares;
 }
 function renderOrder() {
-  if (detailOpen && rankingQuoteDetail) return;
+  if (!state || (detailOpen && detailOrderUnavailable())) return;
   const b = stock.book;
   const toss = state.mode === 'toss';
   $('depth').hidden = toss;
-  $('kind').hidden = toss;
-  $('detail-market-order').hidden = !(toss && detailOpen);
-  if (!isLimit) suggest(null);
+  const domestic = domesticTicket();
+  const limit = $('limit');
+  limit.disabled = !isLimit;
+  limit.step = domestic ? '1' : toss ? '0.01' : '0.0001';
+  limit.min = limit.step;
+  limit.max = domestic ? '100000000' : '1000000';
+  $('order-currency').textContent = domestic ? '원' : 'USD';
+  if (!isLimit) suggest(marketOrderPrice());
   $('ticker').textContent = stock.symbol;
   for (const side of ['ask', 'bid']) {
     const name = side === 'ask' ? '매도' : '매수';
@@ -214,16 +255,29 @@ function renderOrder() {
     );
   }
   $('age').textContent = toss
-    ? '가상계좌 · 주문 이후 첫 적격 분봉이 확정되면 시가로 체결'
+    ? state.toss.canTrade
+      ? isLimit
+        ? '확정 분봉이 지정가에 닿으면 모의체결'
+        : '주문 이후 첫 확정 분봉 시가로 모의체결'
+      : '주문 대기 · 정규장과 최신 시세를 확인해 주세요'
     : b
       ? (b.fromTrade ? '체결 시점 호가 ' : '호가 수신 ') + time.format(b.at) + ' ET'
       : '최신 호가 대기 중 · 주문 중지';
   $('capacityLabel').textContent = isBuy ? '매수 가능' : '매도 가능';
   $('capacity').textContent = maximum().toLocaleString() + '주';
-  $('estimate').textContent = money($('qty').valueAsNumber * unitPrice());
-  $('submit').textContent = stock.symbol + (isBuy ? ' 모의 매수하기' : ' 모의 매도하기');
+  const total = $('qty').valueAsNumber * unitPrice();
+  $('estimate').textContent =
+    domestic && Number.isFinite(total) ? wonFormat.format(total / 10000) + '원' : money(total);
+  $('submit').textContent =
+    (domestic ? (rankingQuoteDetail?.name ?? stock.name) : stock.symbol) +
+    (isBuy ? ' 모의 매수하기' : ' 모의 매도하기');
   $('submit').className = isBuy ? '' : 'sell';
-  $('submit').disabled = (!toss && !b) || state.failed || (toss && !state.toss.canTrade);
+  $('submit').disabled =
+    (!toss && !b) ||
+    state.failed ||
+    (toss && !state.toss.canTrade) ||
+    !$('order').checkValidity() ||
+    !(unitPrice() > 0);
 }
 function detailMoney(value) {
   if (!Number.isFinite(value)) return '—';
@@ -414,7 +468,7 @@ function render(next) {
   if (sourceChanged && detailOpen) showDetail(false);
   if (reset) {
     $('qty').value = 1;
-    suggest(isLimit ? (isBuy ? stock.book?.ask : stock.book?.bid) : null);
+    if (isLimit) suggest(marketOrderPrice());
     cursor = null;
   }
   const toss = state.mode === 'toss';
@@ -432,11 +486,6 @@ function render(next) {
   }
 
   if ($('accounts-dialog').open) renderAccounts();
-
-  if (toss && isLimit) {
-    isLimit = false;
-    $('limit').disabled = true;
-  }
 
   $('mode').textContent = toss
     ? '토스 규격 · ' +
@@ -656,7 +705,7 @@ $('remove').onclick = async () => {
 };
 $('records').onclick = async (e) => {
   const { symbol, cancel } = e.target.dataset;
-  if (symbol) void selectAndOpen('select', symbol);
+  if (symbol) void selectAndOpen(isDomesticSymbol(symbol) ? 'browse' : 'select', symbol);
   if (cancel && state.mode === 'toss') {
     const result = await window.desk.cancelPaper({ orderId: cancel, accountId: state.account.id });
     return notify(result.success ? '주문을 취소했어요' : paperError(result.error.code));
@@ -730,13 +779,13 @@ document.addEventListener('fullscreenchange', () => {
 });
 toggle('side', (i) => {
   isBuy = i === 0;
-  if (isLimit) suggest(isBuy ? stock.book?.ask : stock.book?.bid);
+  if (isLimit) suggest(marketOrderPrice());
   renderOrder();
 });
 toggle('kind', (i) => {
   isLimit = i === 1;
   $('limit').disabled = !isLimit;
-  if (isLimit) suggest(isBuy ? stock.book?.ask : stock.book?.bid);
+  if (isLimit) suggest(marketOrderPrice());
   else suggest(null);
   renderOrder();
 });
@@ -777,7 +826,7 @@ function paperError(code) {
   return (
     {
       MARKET_CLOSED: '정규장과 최신 확정 분봉을 확인하세요.',
-      INVALID_ORDER: '주문 수량과 연습 세션 시간을 확인하세요.',
+      INVALID_ORDER: '주문 가격, 수량, 연습 세션 시간을 확인하세요.',
       ORDER_CLOSED: '이미 처리된 주문이에요.',
       PERSIST_FAILED: '기록 저장에 실패했어요.',
       AUTH_FAILED: '인증에 실패했어요. 키와 허용 IP를 확인하세요.',
@@ -837,6 +886,7 @@ $('order').onsubmit = async (e) => {
       instrumentId: stock.symbol,
       side: isBuy ? 'buy' : 'sell',
       qty: $('qty').valueAsNumber,
+      limit: isLimit ? unitPrice() : 0,
     });
     if (!result.success) return notify(paperError(result.error.code));
     $('tabs').children[1].click();
@@ -1007,9 +1057,9 @@ function renderRight() {
   if (!state) return;
   $('right-title').textContent =
     detailOpen && rightPanel === 'watch' ? '관심' : panelNames[rightPanel];
-  $('portfolio').hidden = detailOpen ? Boolean(rankingQuoteDetail) : railCollapsed;
+  $('portfolio').hidden = detailOpen ? detailOrderUnavailable() : railCollapsed;
   $('ticket').hidden = detailOpen
-    ? Boolean(rankingQuoteDetail)
+    ? detailOrderUnavailable()
     : railCollapsed || rightPanel !== 'order';
   $('right-content').hidden = railCollapsed || rightPanel === 'order';
   $('right-summary').hidden = rightPanel !== 'invest';
@@ -1073,7 +1123,9 @@ function renderRight() {
     const emblem = window.stockDetail.stockEmblem(detailOpen ? symbol : '·');
     const value = document.createElement('span');
     value.className = 'watch-value';
-    const latest = state.toss?.quotes?.[symbol] ?? (item && price(item));
+    const latest = isDomesticSymbol(symbol)
+      ? price(item, symbol)
+      : (state.toss?.quotes?.[symbol] ?? price(item));
     value.textContent = money(latest);
     const change = state.toss?.rankings?.[symbol.replace('/', '.')]?.change ?? item?.rate;
     if (Number.isFinite(change)) {
@@ -1274,7 +1326,7 @@ function openDetailData() {
   const row = rankingQuoteDetail;
   const data = {
     symbol: row?.symbol ?? stock.symbol.replace('/', '.'),
-    currency: row?.market === 'KR' ? 'KRW' : 'USD',
+    currency: row?.market === 'KR' || domesticTicket() ? 'KRW' : 'USD',
   };
   detailData = data;
   queueDetailTrades();
@@ -1308,6 +1360,7 @@ function openDetailData() {
           void loadMarketStudies();
         }
         renderDetail();
+        if (kind === 'book') renderOrder();
         chart();
       })
       .catch(() => {
@@ -1319,11 +1372,10 @@ function openDetailData() {
 }
 $('ranking-panel').addEventListener('ranking-detail', async ({ detail }) => {
   const navigation = ++detailNavigation;
-  const canTrade =
-    detail.market === 'US' && !(await action('browse', detail.symbol.replace('.', '/')));
+  const canTrade = !(await action('browse', detail.symbol.replace('.', '/')));
   if (navigation !== detailNavigation) return;
   rankingSummary = detail;
-  rankingQuoteDetail = canTrade ? undefined : detail;
+  rankingQuoteDetail = canTrade && detail.market === 'US' ? undefined : detail;
   showDetail(true);
 });
 
@@ -1397,7 +1449,7 @@ function renderDetail() {
   const bar = dailyRange ?? bars.at(-1);
   const annualRange = detailData?.range52Weeks;
   const shares = detailData?.metadata?.shares;
-  const latest = row ? row.nativePrice * 10000 : price(stock);
+  const latest = row ? row.nativePrice * 10000 || stock.bars.at(-1)?.close : price(stock);
   const marketCap = Number.isFinite(rankingSummary?.marketCap)
     ? rankingSummary.marketCap
     : shares > 0
@@ -1430,7 +1482,7 @@ function renderDetail() {
   $('detail-holdings').textContent = holding
     ? holding.shares.toLocaleString() + '주 · 평균 ' + money(holding.cost / holding.shares)
     : '이 가상 계좌에 보유 주식이 없어요.';
-  $('detail-holdings').hidden = Boolean(row);
+  $('detail-holdings').hidden = detailOrderUnavailable();
 }
 
 function renderPriceTable() {
@@ -1501,6 +1553,9 @@ function showDetail(value) {
   detailData = undefined;
   chartOffset = 0;
   chartAnchor = undefined;
+  if (value && domesticTicket() && !rankingQuoteDetail) {
+    rankingQuoteDetail = { market: 'KR', symbol: stock.symbol, name: stock.name };
+  }
   if (!value) {
     detailNavigation++;
     rankingQuoteDetail = undefined;
@@ -1533,13 +1588,13 @@ function showDetail(value) {
     'detail-order-stack',
   ])
     $(id).hidden = !value;
-  $('detail-order-unavailable').hidden = !value || !rankingQuoteDetail;
+  $('detail-order-unavailable').hidden = !value || !detailOrderUnavailable();
   $('watch').hidden = value;
   $('market').hidden = !value;
   if (value) {
     $('detail-order-stack').append($('ticket'), $('portfolio'));
-    $('ticket').hidden = Boolean(rankingQuoteDetail);
-    $('portfolio').hidden = Boolean(rankingQuoteDetail);
+    $('ticket').hidden = detailOrderUnavailable();
+    $('portfolio').hidden = detailOrderUnavailable();
     if (useDaily) openDetailData();
     $('detail-actions').append($('remove'));
     $('detail-depth').append($('depth'));

@@ -118,3 +118,40 @@ test('운영 시세의 세션 만료 후 정상 봉이 도착해도 체결하지
   assert.equal(account.orders[0].state, 'expired');
   assert.equal(account.fills.length, 0);
 });
+
+test('삼성전자 지정가와 엔비디아 시장가를 동일한 USD 원장에 기록한다', () => {
+  const { newAccount, submit, settle } = require('../app/tossOrders.cjs');
+  const { available } = require('../app/exchange.cjs');
+  const minute = 60000;
+  const now = Date.parse('2026-12-28T01:00:00Z');
+  const session = { open: now, close: now + 30 * minute };
+  const account = newAccount({ source: 'live', amount: 10000000 });
+  const limit = {
+    requestId: 'samsung-limit',
+    instrumentId: '005930',
+    side: 'buy',
+    qty: 2,
+    limit: 1300000000,
+  };
+  const order = submit(account, limit, now, session, 1300);
+  assert.deepEqual(submit(account, limit, now, session, 1400), order);
+  assert.throws(() => submit(account, { ...limit, limit: 0 }, now, session, 1300), /INVALID_ORDER/);
+  assert.equal(available(account, 'NVDA').cash, 8000000);
+  const time = order.eligibleBarAt;
+  const first = { time, end: time + minute, open: 1320000000, low: 1310000000 };
+  const second = { time: time + minute, end: time + 2 * minute, open: 1310000000, low: 1290000000 };
+  assert.equal(settle(account, '005930', [second, first], first.end), false);
+  assert.equal(settle(account, '005930', [second, first], second.end), true);
+  assert.equal(account.fills[0].nativePriceUnits, limit.limit);
+  assert.equal(account.fills[0].priceUnits, 1000000);
+  assert.equal(account.positions['005930'].cost, 2000000);
+  const market = submit(
+    account,
+    { requestId: 'nvda-market', instrumentId: 'NVDA', side: 'buy', qty: 1 },
+    now,
+    session,
+  );
+  const bar = { time: market.eligibleBarAt, end: market.eligibleBarAt + minute, open: 1755000 };
+  assert.equal(settle(account, 'NVDA', [bar], bar.end), true);
+  assert.equal(account.cash, 6245000);
+});

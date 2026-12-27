@@ -28,7 +28,8 @@ function available(account, symbol) {
   let cash = account.cash;
   let shares = account.positions[symbol]?.shares ?? 0;
   for (const o of account.orders.filter(isOpen)) {
-    if (o.side === 'buy') cash -= o.remaining * o.limit;
+    if (o.side === 'buy')
+      cash -= o.remaining * (o.usdKrw ? Math.round(o.limit / o.usdKrw) : o.limit);
     else if (o.symbol === symbol) shares -= o.remaining;
   }
   return { cash, shares };
