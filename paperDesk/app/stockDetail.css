@@ -379,9 +379,6 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   font-weight: 600;
   border-radius: 6px;
 }
-#detail-price-table[aria-label='최근 체결 시세'] {
-  width: min(100%, 366px);
-}
 .detail-price-scroll :is(th, td) {
   padding-inline: 8px;
   font-variant-numeric: tabular-nums;
@@ -455,25 +452,6 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   #detail-order-stack #order {
     grid-template-columns: minmax(0, 58px) minmax(0, 1fr);
   }
-}
-
-#detail-price-table[aria-label='최근 체결 시세'] {
-  width: min(100%, 377px);
-  table-layout: fixed;
-}
-#detail-price-table[aria-label='최근 체결 시세'] th:nth-child(1) {
-  width: 22.4%;
-}
-#detail-price-table[aria-label='최근 체결 시세'] th:nth-child(2),
-#detail-price-table[aria-label='최근 체결 시세'] th:nth-child(4) {
-  width: 19.7%;
-}
-#detail-price-table[aria-label='최근 체결 시세'] th:nth-child(3) {
-  width: 17.1%;
-}
-#detail-price-table[aria-label='최근 체결 시세'] :is(th, td) {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 #detail-memo {

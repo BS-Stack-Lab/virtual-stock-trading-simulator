@@ -63,16 +63,10 @@
 #chart-settings label:has(input:disabled) {
   opacity: 0.6;
 }
-#chart-history:not([hidden]) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+#chart-history-status:not(:empty) {
+  display: block;
   margin: 0 8px 4px;
   font-size: 12px;
-}
-#chart-scroll {
-  flex: 1;
-  min-width: 38px;
 }
 #chart-studies:not([hidden]) {
   flex: 0 1 auto;

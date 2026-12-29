@@ -329,6 +329,7 @@ $('chart-settings').addEventListener('keydown', (event) => {
   $('chart-settings').querySelector('summary').focus();
 });
 
+let chartMaxOffset = 0;
 function chart() {
   if (!stock) return;
   const bars = detailOpen ? chartHistoryBars() : stock.bars;
@@ -364,16 +365,10 @@ function chart() {
       marketSeries: detailData?.marketStudies,
     },
   );
-  if (viewport) {
-    const slider = $('chart-scroll');
-    slider.max = String(viewport.maxOffset);
-    slider.value = String(viewport.maxOffset - viewport.offset);
-    chartOffset = viewport.offset;
-  }
-  $('chart-history').hidden = !detailOpen;
+  chartMaxOffset = viewport?.maxOffset ?? 0;
+  if (viewport) chartOffset = viewport.offset;
   const history = detailData?.[usesDailyHistory() ? 'dailyHistory' : 'minuteHistory'];
-  $('chart-load-older').disabled = !history?.nextBefore || Boolean(history?.loading);
-  $('chart-history-status').textContent = history?.error ?? '';
+  $('chart-history-status').textContent = detailOpen ? (history?.error ?? '') : '';
 }
 function chartHistoryBars() {
   const history = detailData?.[usesDailyHistory() ? 'dailyHistory' : 'minuteHistory'];
@@ -383,16 +378,12 @@ function chartHistoryBars() {
   for (const bar of current) merged.set(bar.time, bar);
   return [...merged.values()].sort((a, b) => a.time - b.time);
 }
-$('chart-scroll').oninput = ({ target }) => {
-  chartOffset = Number(target.max) - target.valueAsNumber;
+function moveChart(offset, towardOlder) {
+  chartOffset = Math.max(0, Math.min(chartMaxOffset, offset));
   cursor = null;
   chart();
-  if (target.valueAsNumber === 0) void loadOlderChart();
-};
-$('chart-latest').onclick = () => {
-  chartOffset = 0;
-  chart();
-};
+  if (towardOlder && chartOffset === chartMaxOffset) void loadOlderChart();
+}
 async function loadOlderChart() {
   const data = detailData;
   const requestedInterval = interval;
@@ -414,7 +405,7 @@ async function loadOlderChart() {
         ? result.nextBefore
         : null;
     if (interval !== requestedInterval) return;
-    if ($('chart-scroll').valueAsNumber === 0) chartOffset = Infinity;
+    if (chartOffset === chartMaxOffset) chartOffset = Infinity;
     chart();
     void loadMarketStudies();
   } else {
@@ -422,18 +413,21 @@ async function loadOlderChart() {
     chart();
   }
 }
-$('chart-load-older').onclick = loadOlderChart;
 $('plot').addEventListener(
   'wheel',
   (event) => {
     if (!detailOpen || !event.deltaX) return;
     event.preventDefault();
-    const slider = $('chart-scroll');
-    slider.valueAsNumber = Math.max(0, slider.valueAsNumber + Math.sign(event.deltaX) * 5);
-    slider.dispatchEvent(new Event('input'));
+    moveChart(chartOffset - Math.sign(event.deltaX) * 5, event.deltaX < 0);
   },
   { passive: false },
 );
+$('plot').addEventListener('keydown', (event) => {
+  if (!detailOpen || !['ArrowLeft', 'ArrowRight', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const towardOlder = event.key === 'ArrowLeft';
+  moveChart(event.key === 'End' ? 0 : chartOffset + (towardOlder ? 5 : -5), towardOlder);
+});
 $('plot').onclick = () => {
   if (!$('chart-study-anchored').checked || !cursor) return;
   if (!Number.isFinite(window.chartBarAtCursor)) return;
@@ -764,7 +758,7 @@ $('detail-chart-anchor').onclick = () => {
   if (!control.checked) control.click();
   notify('차트에서 VWAP 기준 봉을 클릭하세요.');
 };
-$('detail-chart-latest').onclick = () => $('chart-latest').click();
+$('detail-chart-latest').onclick = () => moveChart(0, false);
 $('detail-chart-expand').onclick = () => {
   void (
     document.fullscreenElement ? document.exitFullscreen() : $('market').requestFullscreen()

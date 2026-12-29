@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
     />
     <title>PaperDesk · 미국 주식 모의투자</title>
     <link rel="stylesheet" href="style.css" />
@@ -14,6 +14,7 @@
     <script defer src="chart.js"></script>
     <script defer src="marketOverview.js"></script>
     <script defer src="stockDetail.js"></script>
+    <script defer src="browserDesk.js"></script>
     <script defer src="screen.js"></script>
     <script defer src="ranking.js"></script>
   </head>
@@ -359,20 +360,8 @@
           <span id="barTime"></span>
         </div>
         <div id="chart-overlay-label"></div>
-        <div id="plot"><canvas aria-label="가격 차트"></canvas></div>
-        <div id="chart-history" hidden>
-          <button id="chart-load-older" type="button">이전 데이터</button>
-          <input
-            id="chart-scroll"
-            type="range"
-            min="0"
-            max="0"
-            value="0"
-            aria-label="차트 표시 구간"
-          />
-          <button id="chart-latest" type="button">최신</button>
-          <small id="chart-history-status" role="status"></small>
-        </div>
+        <div id="plot" tabindex="0"><canvas aria-label="가격 차트"></canvas></div>
+        <small id="chart-history-status" role="status"></small>
         <div id="chart-studies"></div>
       </section>
       <aside id="right-pane" aria-label="투자 사이드바">
