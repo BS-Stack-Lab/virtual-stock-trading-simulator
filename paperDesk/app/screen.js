@@ -75,7 +75,7 @@ function toggle(id, fn) {
       (button.onclick = () => {
         buttons.forEach((b) => {
           b.classList.toggle('active', b === button);
-          if (id === 'kind' || id === 'side') b.setAttribute('aria-pressed', String(b === button));
+          if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(b === button));
         });
         fn(index);
       }),
@@ -184,7 +184,7 @@ function renderPortfolio() {
     }
   }
   const empty =
-    '<div class="empty"><svg viewBox="0 0 32 32"><path d="M5 9h22v17H5zM11 9V5h10v4M5 15l11 3 11-3M16 16v4"/></svg>' +
+    '<div class="empty"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 9h22v17H5zM11 9V5h10v4M5 15l11 3 11-3M16 16v4"/></svg>' +
     ['아직 보유한 주식이 없어요', '체결을 기다리는 주문이 없어요', '아직 주문 내역이 없어요'][tab] +
     '</div>';
   updateHTML(
@@ -268,9 +268,7 @@ function renderOrder() {
   const total = $('qty').valueAsNumber * unitPrice();
   $('estimate').textContent =
     domestic && Number.isFinite(total) ? wonFormat.format(total / 10000) + '원' : money(total);
-  $('submit').textContent =
-    (domestic ? (rankingQuoteDetail?.name ?? stock.name) : stock.symbol) +
-    (isBuy ? ' 모의 매수하기' : ' 모의 매도하기');
+  $('submit').textContent = isBuy ? '매수하기' : '매도하기';
   $('submit').className = isBuy ? '' : 'sell';
   $('submit').disabled =
     (!toss && !b) ||
@@ -666,18 +664,22 @@ $('results').onscroll = (event) => {
   const list = event.currentTarget;
   if (list.scrollTop + list.clientHeight > list.scrollHeight / 2) void search(true);
 };
-[...$('catalog-tabs').children].forEach(
-  (button, index) =>
-    (button.onclick = () => {
-      onlyWatch = index === 1;
-      [...$('catalog-tabs').children].forEach((item) => {
-        item.classList.toggle('active', item === button);
-        item.setAttribute('aria-pressed', String(item === button));
-      });
-      $('search').value = '';
-      resetCatalog();
-    }),
-);
+$('catalog-tabs')
+  .querySelectorAll('button')
+  .forEach(
+    (button, index) =>
+      (button.onclick = () => {
+        onlyWatch = index === 1;
+        $('catalog-tabs')
+          .querySelectorAll('button')
+          .forEach((item) => {
+            item.classList.toggle('active', item === button);
+            item.setAttribute('aria-pressed', String(item === button));
+          });
+        $('search').value = '';
+        resetCatalog();
+      }),
+  );
 $('remove').onclick = async () => {
   const row = detailOpen && rankingQuoteDetail;
   if (row) {

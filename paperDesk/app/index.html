@@ -17,6 +17,7 @@
     <script defer src="browserDesk.js"></script>
     <script defer src="screen.js"></script>
     <script defer src="ranking.js"></script>
+    <script defer src="segmentedControl.js"></script>
   </head>
   <body>
     <template id="detail-panel-heading-template">
@@ -373,10 +374,6 @@
           </div>
           <small id="right-feed-note" hidden></small>
           <div id="detail-watch-intro" hidden>
-            <section class="detail-watch-card" aria-label="토스증권 AI">
-              <strong><img src="icons/detail-ai.svg" alt="" />토스증권 AI</strong>
-              <p>공개 API에서 AI 요약을 제공하지 않아요.</p>
-            </section>
             <h3>관심 종목</h3>
           </div>
           <div id="right-list" hidden></div>
@@ -483,9 +480,11 @@
         </section>
         <section id="portfolio">
           <div class="row">
-            <div id="tabs">
-              <button class="active">보유 주식 <span id="holdingCount"></span></button
-              ><button>미체결 <span id="pendingCount"></span></button><button>주문 내역</button>
+            <div id="tabs" role="group" aria-label="계좌 내역">
+              <button class="active" aria-pressed="true">
+                보유 주식 <span id="holdingCount"></span></button
+              ><button aria-pressed="false">미체결 <span id="pendingCount"></span></button>
+              <button aria-pressed="false">주문 내역</button>
             </div>
             <small id="display-basis">USD 기준</small>
           </div>
