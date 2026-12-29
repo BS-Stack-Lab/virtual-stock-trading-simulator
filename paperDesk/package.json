@@ -1,6 +1,6 @@
 {
   "name": "paperdesk",
-  "version": "1.6.32",
+  "version": "1.6.33",
   "private": true,
   "description": "미국 주식 모의투자 연습장",
   "author": "PaperDesk",
@@ -14,7 +14,8 @@
     "lint": "eslint app tests fonts.cjs",
     "build": "electron-builder",
     "build:both": "electron-builder --mac --win",
-    "postinstall": "node fonts.cjs"
+    "postinstall": "node fonts.cjs",
+    "start:web": "electron . --local-web"
   },
   "build": {
     "appId": "local.paperdesk.trainer",

@@ -1,6 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, net, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, net, safeStorage, shell } = require('electron');
 const { join } = require('node:path');
 const fs = require('node:fs');
+const webMode = app.commandLine.hasSwitch('local-web');
+let webServer;
 const {
   STOCKS,
   emptyAccount,
@@ -426,7 +428,16 @@ async function restoreToss() {
     send();
   }
 }
-function boot() {
+function register(channel, handler) {
+  if (webMode) {
+    webServer.register(channel, handler);
+    return;
+  }
+  ipcMain.handle(channel, (event, ...args) => {
+    if (event.senderFrame === win.webContents.mainFrame) return handler(...args);
+  });
+}
+async function boot() {
   const userData = app.getPath('userData');
   file = join(userData, 'practice-v1.json');
   credentialStore =
@@ -466,6 +477,7 @@ function boot() {
           defaults.find((s) => s.symbol === symbol) ?? {
             ...index.get(symbol),
             symbol,
+            name: index.get(symbol)?.name ?? symbol,
             base: 1000000,
           },
         );
@@ -476,31 +488,39 @@ function boot() {
     fs.copyFileSync(file, file + '.pre-1.1', fs.constants.COPYFILE_EXCL);
   changeMode(false, 'fixture', !fs.existsSync(file));
 
-  Menu.setApplicationMenu(
-    process.platform === 'darwin'
-      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
-      : null,
-  );
-  win = new BrowserWindow({
-    width: 1380,
-    height: 910,
-    minWidth: 1080,
-    minHeight: 740,
-    backgroundColor: '#f4f6fa',
-    title: 'PaperDesk',
-    webPreferences: {
-      preload: join(__dirname, 'preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      devTools: !app.isPackaged,
-    },
-  });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (event) => event.preventDefault());
-  win.webContents.session.setPermissionRequestHandler((wc, permission, respond) => respond(false));
-  ipcMain.handle('action', async (event, type, payload) => {
-    if (event.senderFrame !== win.webContents.mainFrame) return;
+  if (webMode) webServer = require('./localWeb.cjs').createLocalWeb(snapshot);
+  else {
+    Menu.setApplicationMenu(
+      process.platform === 'darwin'
+        ? Menu.buildFromTemplate([
+            { role: 'appMenu' },
+            { role: 'editMenu' },
+            { role: 'windowMenu' },
+          ])
+        : null,
+    );
+    win = new BrowserWindow({
+      width: 1380,
+      height: 910,
+      minWidth: 1080,
+      minHeight: 740,
+      backgroundColor: '#f4f6fa',
+      title: 'PaperDesk',
+      webPreferences: {
+        preload: join(__dirname, 'preload.cjs'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        devTools: !app.isPackaged,
+      },
+    });
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (event) => event.preventDefault());
+    win.webContents.session.setPermissionRequestHandler((wc, permission, respond) =>
+      respond(false),
+    );
+  }
+  register('action', async (type, payload) => {
     if (applyingUpdate) return '업데이트를 설치하고 있어요.';
     if (['update-check', 'update-install'].includes(type)) {
       try {
@@ -525,9 +545,8 @@ function boot() {
   });
   let lookupSequence = 0;
   let currentLookup;
-  ipcMain.handle('lookup', async (event, input) => {
+  register('lookup', async (input) => {
     if (
-      event.senderFrame !== win.webContents.mainFrame ||
       typeof input?.query !== 'string' ||
       input.query.length > 120 ||
       !Number.isSafeInteger(input.page) ||
@@ -623,9 +642,7 @@ function boot() {
     'market:connect': (input) => connectToss(input),
   };
   for (const [channel, handler] of Object.entries(handlers))
-    ipcMain.handle(channel, async (event, input) => {
-      if (event.senderFrame !== win.webContents.mainFrame)
-        return { success: false, data: null, error: { code: 'INVALID_ORDER' } };
+    register(channel, async (input) => {
       if (applyingUpdate)
         return { success: false, data: null, error: { code: 'DATA_UNAVAILABLE' } };
       try {
@@ -642,7 +659,13 @@ function boot() {
         send();
       }
     });
-  win.loadFile(join(__dirname, 'index.html')).then(restoreToss);
+  if (webMode) {
+    app.on('before-quit', () => webServer.close());
+    const url = await webServer.listen();
+    process.stdout.write('PISTA 브라우저 서버 실행 중 (127.0.0.1)\n');
+    await shell.openExternal(url);
+    void restoreToss();
+  } else win.loadFile(join(__dirname, 'index.html')).then(restoreToss);
   externalIndicators.refresh();
   setInterval(() => externalIndicators.refresh(), 5000);
   setInterval(demo, 1800);
@@ -669,12 +692,25 @@ function boot() {
     }
   });
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
+if (!app.requestSingleInstanceLock()) {
+  if (webMode) process.stderr.write('기존 PISTA를 종료한 뒤 브라우저 모드를 실행하세요.\n');
+  app.exit(webMode ? 1 : 0);
+} else {
   app.on('second-instance', () => {
+    if (webServer?.url) void shell.openExternal(webServer.url);
     win?.restore();
     win?.focus();
   });
-  app.on('window-all-closed', () => app.quit());
-  app.whenReady().then(boot);
+  if (!webMode) app.on('window-all-closed', () => app.quit());
+  else {
+    process.on('SIGINT', () => app.quit());
+    process.on('SIGTERM', () => app.quit());
+  }
+  app
+    .whenReady()
+    .then(boot)
+    .catch(() => {
+      process.stderr.write('PISTA를 시작하지 못했어요. 포트와 저장 공간을 확인하세요.\n');
+      app.exit(1);
+    });
 }
