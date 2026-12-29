@@ -52,17 +52,6 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   font-size: 13.2px;
   font-weight: 600;
 }
-#workspace.symbol-detail #currency-display {
-  width: 46px;
-  height: 24px;
-  padding: 1px;
-}
-#workspace.symbol-detail #currency-display button {
-  min-width: 22px;
-  height: 22px;
-  padding: 0;
-  font-size: 12px;
-}
 #workspace.symbol-detail #right-tabs {
   margin: 0;
   padding: 8px 4px;
@@ -404,7 +393,7 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   min-height: 44px;
 }
 .detail-summary-actions button {
-  border-radius: 7px;
+  border-radius: 11px;
   background: var(--fill-neutral-weak);
 }
 #workspace.symbol-detail .detail-navigation {
@@ -442,8 +431,10 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   margin: 0;
 }
 #detail-order-stack #submit {
-  min-height: 36px;
-  border-radius: 9px;
+  min-height: 38px;
+  min-width: 64px;
+  border-radius: 10px;
+  font-size: 15px;
 }
 @media (max-width: 1300px) {
   .detail-summary-tools {
@@ -463,10 +454,15 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   font-size: 12px;
   white-space: nowrap;
 }
-#detail-alert {
+#detail-actions {
+  --detail-action-size: 32px;
+}
+#detail-alert,
+#detail-actions #remove,
+#detail-actions #currency-display button {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: var(--detail-action-size);
+  height: var(--detail-action-size);
   padding: 0;
   place-items: center;
 }
@@ -504,22 +500,6 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   border-radius: 8px;
   background: var(--fill-neutral-weak);
 }
-.detail-watch-card {
-  min-height: 54px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-}
-.detail-watch-card strong {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--blue700);
-}
-.detail-watch-card p {
-  margin: 4px 0 0;
-  color: var(--dim);
-}
 #detail-watch-intro h3 {
   margin: 0;
   padding: 16px 12px 4px;
@@ -555,12 +535,7 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   grid-template-columns: 30px minmax(0, 1fr) auto;
 }
 #detail-actions #remove {
-  display: grid;
-  width: 32px;
-  height: 32px;
   margin-left: 0;
-  padding: 0;
-  place-items: center;
   font-size: 0;
 }
 #detail-actions #remove::before {
@@ -572,4 +547,14 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
 }
 #detail-actions #remove[aria-pressed='true']::before {
   background: #803bee;
+}
+
+#detail-actions #currency-display {
+  gap: 0;
+  padding: 0;
+  background: var(--fill-neutral-weak);
+}
+#detail-actions #currency-display button {
+  flex: none;
+  line-height: 1;
 }
