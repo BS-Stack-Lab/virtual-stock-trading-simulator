@@ -1,3 +1,29 @@
+function readBook(data, currency) {
+  if (data?.currency !== currency || !Array.isArray(data.asks) || !Array.isArray(data.bids))
+    return null;
+  const levels = (rows) =>
+    rows.slice(0, 10).flatMap((row) => {
+      const price = Number(row?.price);
+      const volume = Number(row?.volume);
+      return row?.volume != null &&
+        Number.isFinite(price) &&
+        price > 0 &&
+        Number.isFinite(volume) &&
+        volume >= 0
+        ? [{ price, volume }]
+        : [];
+    });
+  return {
+    currency,
+    timestamp:
+      typeof data.timestamp === 'string' && Number.isFinite(Date.parse(data.timestamp))
+        ? data.timestamp
+        : null,
+    asks: levels(data.asks),
+    bids: levels(data.bids),
+  };
+}
+
 function createTradeRelay(connect, loadSnapshot) {
   const feeds = new Map();
   let socket, connecting, reconnect, declareTimer, heartbeat;
@@ -15,18 +41,25 @@ function createTradeRelay(connect, loadSnapshot) {
     }
   }
 
+  function queueFrame(feed) {
+    feed.flush ??= setTimeout(() => {
+      feed.flush = undefined;
+      send(feed, feed.channel === 'trade' ? feed.rows : feed.book);
+    }, 100);
+  }
+
   function declare() {
     if (socket?.readyState !== 1) return;
     clearTimeout(declareTimer);
     declareTimer = setTimeout(() => {
       if (socket?.readyState !== 1) return;
-      const subscriptions = ['kr', 'us'].flatMap((market) => {
-        const codes = [...feeds.values()]
-          .filter((feed) => feed.market === market)
-          .map((feed) => feed.symbol);
-        return codes.length ? [{ type: 'trade:' + market, codes }] : [];
-      });
-      socket.send(JSON.stringify(subscriptions));
+      const subscriptions = new Map();
+      for (const { channel, market, symbol } of feeds.values()) {
+        const type = channel + ':' + market;
+        if (!subscriptions.has(type)) subscriptions.set(type, []);
+        subscriptions.get(type).push(symbol);
+      }
+      socket.send(JSON.stringify([...subscriptions].map(([type, codes]) => ({ type, codes }))));
     }, 300);
   }
 
@@ -71,6 +104,14 @@ function createTradeRelay(connect, loadSnapshot) {
         const feed = feeds.get(frame?.topic);
         const item = frame?.data;
         if (frame?.type !== 'message' || !feed || item?.currency !== feed.currency) return;
+        if (feed.channel === 'orderbook') {
+          const book = readBook(item, feed.currency);
+          if (book) {
+            feed.book = book;
+            queueFrame(feed);
+          }
+          return;
+        }
         const time = Date.parse(item.timestamp);
         const price = Number(item.price);
         const volume = Number(item.volume);
@@ -83,10 +124,7 @@ function createTradeRelay(connect, loadSnapshot) {
         )
           return;
         feed.rows = [{ time, price, volume }, ...feed.rows].slice(0, maxTrades);
-        feed.flush ??= setTimeout(() => {
-          feed.flush = undefined;
-          send(feed, feed.rows);
-        }, 100);
+        queueFrame(feed);
       });
       current.addEventListener('close', () => {
         if (socket !== current) return;
@@ -112,19 +150,26 @@ function createTradeRelay(connect, loadSnapshot) {
   }
 
   return {
-    subscribe(symbol, currency, response) {
+    subscribe(symbol, currency, response, channel = 'trade') {
       const market = currency === 'KRW' ? 'kr' : 'us';
-      const key = 'trade:' + market + ':' + symbol;
+      const key = channel + ':' + market + ':' + symbol;
       let feed = feeds.get(key);
       if (!feed) {
         if (feeds.size >= 40) return response.writeHead(429).end();
-        feed = { symbol, currency, market, listeners: new Set(), rows: [] };
+        feed = { symbol, currency, market, channel, listeners: new Set(), rows: [] };
         feeds.set(key, feed);
         const current = feed;
         void Promise.resolve()
-          .then(() => loadSnapshot({ symbol, currency, kind: 'trades' }))
+          .then(() =>
+            loadSnapshot({ symbol, currency, kind: channel === 'trade' ? 'trades' : 'book' }),
+          )
           .then((result) => {
             if (feeds.get(key) !== current) return;
+            if (channel === 'orderbook') {
+              if (!current.book)
+                send(current, result.success ? readBook(result.data, currency) : null);
+              return;
+            }
             if (result.success && Array.isArray(result.data)) {
               const boundary = current.rows.at(-1)?.time ?? Infinity;
               current.rows = [

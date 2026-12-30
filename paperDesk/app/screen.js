@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const { action, subscribe } = window.desk;
 const fmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const browserMode = document.documentElement.classList.contains('browser-mode');
 const wonFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 function validRate(value) {
   return Number.isFinite(value) && value >= 0.01 && value <= 100000;
@@ -16,6 +17,7 @@ function money(v, usdFormatter = fmt) {
   return sign + '$' + usdFormatter.format(amount);
 }
 function accountMoney(value) {
+  if (!browserMode) return money(value);
   const fx = state?.toss?.exchangeRate ?? state?.toss?.lastExchangeRate;
   return validRate(fx) && Number.isFinite(value)
     ? wonFormat.format((value / 10000) * fx) + '원'
@@ -139,6 +141,7 @@ function renderPortfolio() {
   const a = state.account,
     positions = Object.entries(a.positions);
   const orders = a.orders.filter(pending);
+  const completed = detailOpen && $('portfolio').dataset.detailView === 'completed';
   let net = a.cash;
   const rows = positions.map(([symbol, p]) => {
     const s = state.stocks.find((item) => item.symbol === symbol);
@@ -171,7 +174,8 @@ function renderPortfolio() {
     headers = ['일시 (ET)', '종목', '구분', '주문가', '체결/주문', '체결가', '상태'];
     if (tab === 1) headers.push('');
     rows.length = 0;
-    for (const o of (tab === 1 ? orders : [...a.orders]).reverse()) {
+    const records = tab === 1 ? orders : a.orders.filter((order) => !completed || !pending(order));
+    for (const o of records.reverse()) {
       const cells = [
         monthDay.format(o.at) + ' ' + time.format(o.at),
         o.symbol,
@@ -191,7 +195,11 @@ function renderPortfolio() {
   }
   const empty =
     '<div class="empty"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 9h22v17H5zM11 9V5h10v4M5 15l11 3 11-3M16 16v4"/></svg>' +
-    ['아직 보유한 주식이 없어요', '체결을 기다리는 주문이 없어요', '아직 주문 내역이 없어요'][tab] +
+    (completed
+      ? '완료된 주문이 없어요'
+      : ['아직 보유한 주식이 없어요', '체결을 기다리는 주문이 없어요', '아직 주문 내역이 없어요'][
+          tab
+        ]) +
     '</div>';
   updateHTML(
     'records',
@@ -265,7 +273,7 @@ function renderOrder() {
       ? isLimit
         ? '확정 분봉이 지정가에 닿으면 모의체결'
         : '주문 이후 첫 확정 분봉 시가로 모의체결'
-      : '주문 대기 · 정규장과 최신 시세를 확인해 주세요'
+      : (state.toss.orderBlockReason ?? '주문 대기 · 정규장과 최신 시세를 확인해 주세요')
     : b
       ? (b.fromTrade ? '체결 시점 호가 ' : '호가 수신 ') + time.format(b.at) + ' ET'
       : '최신 호가 대기 중 · 주문 중지';
@@ -433,7 +441,33 @@ $('plot').addEventListener('keydown', (event) => {
   const towardOlder = event.key === 'ArrowLeft';
   moveChart(event.key === 'End' ? 0 : chartOffset + (towardOlder ? 5 : -5), towardOlder);
 });
+const plot = $('plot');
+let chartDrag;
+let didDrag = false;
+plot.addEventListener('pointerdown', (event) => {
+  if (!detailOpen || event.button !== 0) return;
+  chartDrag = { x: event.clientX, offset: chartOffset, pointer: event.pointerId };
+  didDrag = false;
+});
+plot.addEventListener('pointermove', (event) => {
+  if (chartDrag?.pointer !== event.pointerId || !event.buttons) return;
+  const delta = event.clientX - chartDrag.x;
+  if (!didDrag && Math.abs(delta) < 5) return;
+  if (!didDrag) plot.setPointerCapture(event.pointerId);
+  didDrag = true;
+  cursor = null;
+  moveChart(chartDrag.offset + Math.round(delta / 8), delta > 0);
+});
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  plot.addEventListener(name, () => {
+    chartDrag = undefined;
+  });
+}
 $('plot').onclick = () => {
+  if (didDrag) {
+    didDrag = false;
+    return;
+  }
   if (!$('chart-study-anchored').checked || !cursor) return;
   if (!Number.isFinite(window.chartBarAtCursor)) return;
   chartAnchor = window.chartBarAtCursor;
@@ -795,11 +829,12 @@ toggle('kind', (i) => {
 });
 for (const id of ['ask', 'bid'])
   $(id).onclick = () => {
-    $('kind').lastElementChild.click();
+    $('kind').querySelectorAll('button')[1].click();
     suggest(stock.book[id]);
     renderOrder();
   };
 $('plot').onmousemove = (e) => {
+  if (chartDrag && didDrag) return;
   cursor = { x: e.offsetX, y: e.offsetY };
   chart();
 };
@@ -870,6 +905,13 @@ $('toss-keys').onsubmit = async (event) => {
     button.disabled = false;
   }
 };
+if (!browserMode) {
+  const funds = $('paper-funds');
+  $('paper-form').querySelector('label[for="paper-funds"]').textContent = '시작 금액 (USD)';
+  funds.max = '999999999.99';
+  funds.step = '0.01';
+  funds.defaultValue = '10000';
+}
 $('paper-new').onclick = () => $('paper-create').showModal();
 $('paper-account').onchange = async (event) => {
   const error = await action('toss-select', event.target.value);
@@ -878,10 +920,12 @@ $('paper-account').onchange = async (event) => {
 $('paper-form').onsubmit = async (event) => {
   event.preventDefault();
   const fx = state.toss?.exchangeRate ?? state.toss?.lastExchangeRate;
-  if (!validRate(fx)) return notify('토스 환율을 받은 뒤 계좌를 만들 수 있어요.');
+  if (browserMode && !validRate(fx)) return notify('토스 환율을 받은 뒤 계좌를 만들 수 있어요.');
   const error = await action('toss-create', {
     name: $('paper-name').value,
-    initialUsd: ($('paper-funds').valueAsNumber / fx).toFixed(2),
+    initialUsd: browserMode
+      ? ($('paper-funds').valueAsNumber / fx).toFixed(2)
+      : $('paper-funds').value,
   });
   if (error) return notify(error);
   $('paper-form').reset();
@@ -1320,6 +1364,26 @@ const tradeKoreaTime = new Intl.DateTimeFormat('en-GB', {
 let detailPricesDaily = false;
 let detailTradeTimer;
 let detailTradeStream;
+let detailBookStream;
+function connectDetailBook() {
+  detailBookStream?.abort();
+  const data = detailData;
+  if (!data || document.hidden || !state.toss?.live || !window.desk.streamOrderbook) return;
+  detailBookStream = new AbortController();
+  const { signal } = detailBookStream;
+  void window.desk.streamOrderbook(
+    data,
+    (book) => {
+      if (signal.aborted || data !== detailData || !book) return;
+      data.book = book;
+      data.bookLive = true;
+      renderDetail();
+      renderOrder();
+    },
+    signal,
+  );
+}
+document.addEventListener('visibilitychange', connectDetailBook);
 function queueDetailTrades() {
   clearTimeout(detailTradeTimer);
   detailTradeStream?.abort();
@@ -1373,6 +1437,7 @@ function openDetailData() {
   };
   detailData = data;
   queueDetailTrades();
+  connectDetailBook();
   loadMarketStudies();
   if (
     !row?.name ||
@@ -1388,11 +1453,12 @@ function openDetailData() {
   }
   for (const [kind, key] of [
     ['1d', 'daily'],
-    ['book', 'book'],
+    ...(window.desk.streamOrderbook ? [] : [['book', 'book']]),
   ]) {
     void requestDetail(data, kind)
       .then((result) => {
         if (detailData !== data || !state.toss?.live) return;
+        if (kind === 'book' && data.bookLive) return;
         data[key] = kind === '1d' ? (result?.bars ?? []) : (result ?? null);
         if (kind === '1d') {
           data.range52Weeks = result?.range52Weeks;
@@ -1448,39 +1514,60 @@ function renderDetail() {
   $('toss-depth').hidden = !hasBook;
   $('depth').hidden = Boolean(row) || !stock.book || Boolean(hasBook);
   if (hasBook) {
-    const levels = (side) =>
-      Array.isArray(book[side])
-        ? book[side]
-            .slice(0, 10)
-            .filter(
-              ({ price, volume }) =>
-                Number(price) > 0 && Number.isSafeInteger(Number(volume)) && Number(volume) >= 0,
-            )
-        : [];
-    const priceRows = (side, label) =>
-      levels(side)
-        .map(
-          ({ price, volume }) =>
-            '<tr><td>' +
+    const validLevels = (side) =>
+      (Array.isArray(book[side]) ? book[side] : [])
+        .filter((level) => Number(level.price) > 0 && Number(level.volume) >= 0)
+        .slice(0, 10);
+    const asks = validLevels('asks').sort((a, b) => Number(b.price) - Number(a.price));
+    const bids = validLevels('bids').sort((a, b) => Number(b.price) - Number(a.price));
+    const base = rankingSummary?.basePrice;
+    const depthMax = Math.max(1, ...[...asks, ...bids].map((level) => Number(level.volume)));
+    const quoteRows = (levels, bid) =>
+      levels
+        .map((level) => {
+          const price = Number(level.price);
+          const quantity = Number(level.volume);
+          const label = quantity.toLocaleString();
+          const cell =
+            '<td class="book-size ' +
+            (bid ? 'book-bid' : 'book-ask') +
+            '"><meter min="0" max="' +
+            depthMax +
+            '" value="' +
+            quantity +
+            '" aria-hidden="true"></meter><span>' +
             label +
-            '</td><td>' +
-            detailMoney(Number(price) * 10000) +
-            '</td><td>' +
-            Number(volume).toLocaleString() +
-            '</td></tr>',
-        )
+            '</span></td>';
+          const relative = base > 0 ? (price / base - 1) * 100 : NaN;
+          return (
+            '<tr>' +
+            (bid ? '<td></td>' : cell) +
+            '<td><button type="button" data-book-price="' +
+            price +
+            '" data-book-side="' +
+            (bid ? 'bid' : 'ask') +
+            '" class="' +
+            tone(relative) +
+            '">' +
+            detailMoney(price * 10000) +
+            (Number.isFinite(relative) ? ' <small>' + rate(relative) + '</small>' : '') +
+            '</button></td>' +
+            (bid ? cell : '<td></td>') +
+            '</tr>'
+          );
+        })
         .join('');
     updateHTML(
       'toss-depth',
-      '<table aria-label="토스증권 호가"><thead><tr><th>구분</th><th>가격</th><th>수량</th></tr></thead><tbody>' +
-        priceRows('asks', '매도') +
-        priceRows('bids', '매수') +
+      '<table aria-label="토스증권 호가"><thead><tr><th>매도 잔량</th><th>가격</th><th>매수 잔량</th></tr></thead><tbody>' +
+        quoteRows(asks, false) +
+        quoteRows(bids, true) +
         '</tbody></table>',
     );
   }
   const bookTime = Date.parse(book?.timestamp);
   $('quote-source').textContent = hasBook
-    ? '토스증권 조회 호가' +
+    ? (detailData.bookLive ? '토스증권 실시간 호가' : '토스증권 조회 호가') +
       (Number.isFinite(bookTime) ? ' · ' + detailKoreaTime.format(bookTime) + ' KST' : '')
     : stock.book && !row
       ? '최우선 매수·매도 호가'
@@ -1521,12 +1608,18 @@ function renderDetail() {
     notify,
   });
   renderPriceTable();
-  const holding = state.account.positions[stock.symbol];
-  $('detail-holdings').textContent = holding
-    ? holding.shares.toLocaleString() + '주 · 평균 ' + money(holding.cost / holding.shares)
-    : '이 가상 계좌에 보유 주식이 없어요.';
-  $('detail-holdings').hidden = detailOrderUnavailable();
 }
+
+$('toss-depth').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-book-price]');
+  if (!button || detailOrderUnavailable() || !window.detailPanels?.isQuoteOrder()) return;
+  window.detailPanels.openOrder();
+  $('side').querySelectorAll('button')[button.dataset.bookSide === 'bid' ? 1 : 0].click();
+  $('kind').querySelectorAll('button')[1].click();
+  suggest(Number(button.dataset.bookPrice) * 10000);
+  renderOrder();
+  $('qty').focus();
+});
 
 function renderPriceTable() {
   const daily = detailPricesDaily;
@@ -1576,6 +1669,9 @@ function renderPriceTable() {
         const quantity = (item.volume ?? NaN).toLocaleString('ko-KR', {
           maximumFractionDigits: 12,
         });
+        const previousTrade = trades.slice(index + 1).find((trade) => trade.price !== item.price);
+        const sameTradeDay = previousTrade && tradeDay.format(previousTrade.time) === date;
+        const tickTone = sameTradeDay ? tone(item.price - previousTrade.price) : '';
         const values = daily
           ? [detailMoney(item.close), rate(change) || '—', quantity, detailDate.format(item.end)]
           : [
@@ -1591,7 +1687,7 @@ function renderPriceTable() {
             .map(
               (value, i) =>
                 '<td class="' +
-                (i === (daily ? 1 : 2) ? tone(change) : '') +
+                (i === (daily ? 1 : 2) ? tone(change) : !daily && i === 1 ? tickTone : '') +
                 '">' +
                 value +
                 '</td>',
@@ -1609,6 +1705,7 @@ function showDetail(value) {
   clearTimeout(detailTradeTimer);
   detailPricesDaily = false;
   detailTradeStream?.abort();
+  detailBookStream?.abort();
   detailData = undefined;
   chartOffset = 0;
   chartAnchor = undefined;

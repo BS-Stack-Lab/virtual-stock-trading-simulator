@@ -62,34 +62,37 @@
       if (refreshAfter) await refresh();
       return result;
     };
+  async function streamMarket(channel, { symbol, currency }, onData, signal) {
+    const query = new URLSearchParams({ symbol, currency });
+    try {
+      const response = await fetch('/api/' + channel + '-stream?' + query, {
+        headers: { Authorization: 'Bearer ' + token },
+        signal,
+      });
+      if (!response.ok || !response.body) throw Error('DATA_UNAVAILABLE');
+      let buffer = '';
+      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+        buffer += chunk;
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop();
+        for (const frame of frames) {
+          if (frame.startsWith('data: ')) onData(JSON.parse(frame.slice(6)));
+        }
+      }
+    } catch {
+      if (signal.aborted) return;
+    }
+    if (!signal.aborted) onData(null);
+  }
   window.desk = {
     lookup: invoke('lookup'),
     rankings: invoke('market:rankings'),
     marketKey: invoke('market:key'),
     marketConnect: invoke('market:connect', true),
     detail: invoke('market:detail'),
-    async streamTrades({ symbol, currency }, onTrades, signal) {
-      const query = new URLSearchParams({ symbol, currency });
-      try {
-        const response = await fetch('/api/trades-stream?' + query, {
-          headers: { Authorization: 'Bearer ' + token },
-          signal,
-        });
-        if (!response.ok || !response.body) throw Error('DATA_UNAVAILABLE');
-        let buffer = '';
-        for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-          buffer += chunk;
-          const frames = buffer.split('\n\n');
-          buffer = frames.pop();
-          for (const frame of frames) {
-            if (frame.startsWith('data: ')) onTrades(JSON.parse(frame.slice(6)));
-          }
-        }
-      } catch {
-        if (signal.aborted) return;
-      }
-      if (!signal.aborted) onTrades(null);
-    },
+    streamTrades: (input, callback, signal) => streamMarket('trades', input, callback, signal),
+    streamOrderbook: (input, callback, signal) =>
+      streamMarket('orderbook', input, callback, signal),
     candles: invoke('market:candles'),
     submitPaper: invoke('paper:submit', true),
     cancelPaper: invoke('paper:cancel'),

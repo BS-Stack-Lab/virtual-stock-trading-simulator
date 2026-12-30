@@ -208,3 +208,11 @@
 #market:fullscreen #plot {
   flex: 1 0 45vh;
 }
+#ohlc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+#ohlc small {
+  font-size: inherit;
+}

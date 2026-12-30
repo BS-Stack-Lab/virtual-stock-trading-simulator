@@ -558,3 +558,65 @@ body:has(#workspace.symbol-detail.rail-collapsed) {
   flex: none;
   line-height: 1;
 }
+#paper-account {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: white;
+  color: var(--ink);
+  cursor: pointer;
+}
+#portfolio #tabs button {
+  white-space: nowrap;
+}
+#toss-depth td {
+  width: 33.333%;
+  text-align: center;
+}
+#toss-depth button {
+  width: 100%;
+  padding: 8px 2px;
+  white-space: nowrap;
+}
+#toss-depth .book-size {
+  position: relative;
+  padding: 8px;
+}
+#toss-depth meter {
+  position: absolute;
+  inset: 4px 0;
+  width: 100%;
+  height: calc(100% - 8px);
+}
+#toss-depth meter::-webkit-meter-bar {
+  border: 0;
+  background: transparent;
+}
+#toss-depth .book-ask meter {
+  transform: scaleX(-1);
+}
+#toss-depth .book-ask meter::-webkit-meter-optimum-value {
+  background: #3182f626;
+}
+#toss-depth .book-bid meter::-webkit-meter-optimum-value {
+  background: #f0445226;
+}
+#toss-depth .book-size span {
+  position: relative;
+}
+#toss-depth .book-ask {
+  text-align: right;
+  color: var(--blue);
+}
+#toss-depth .book-bid {
+  text-align: left;
+  color: var(--red);
+}
+#workspace.symbol-detail #plot {
+  cursor: grab;
+  touch-action: pan-y;
+}
+#workspace.symbol-detail #plot:active {
+  cursor: grabbing;
+}

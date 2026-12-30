@@ -10,12 +10,16 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="stockDetail.css" />
     <link rel="stylesheet" href="stockDetailChart.css" />
+    <link rel="stylesheet" href="detailPanels.css" />
+    <link rel="stylesheet" href="studyMenu.css" />
     <script defer src="chartIndicators.js"></script>
     <script defer src="chart.js"></script>
     <script defer src="marketOverview.js"></script>
     <script defer src="stockDetail.js"></script>
     <script defer src="browserDesk.js"></script>
     <script defer src="screen.js"></script>
+    <script defer src="detailPanels.js"></script>
+    <script defer src="studyMenu.js"></script>
     <script defer src="ranking.js"></script>
     <script defer src="segmentedControl.js"></script>
   </head>
@@ -133,7 +137,6 @@
       </section>
       <div id="detail-order-stack" hidden>
         <div class="detail-panel-heading" data-panel-title="모의 주문"></div>
-        <p id="detail-holdings"></p>
         <p id="detail-order-unavailable" hidden>이 종목의 모의주문은 지원하지 않아요.</p>
       </div>
       <section id="market-overview" aria-labelledby="overview-title">
@@ -416,7 +419,7 @@
           <h2>모의 주문 <span id="ticker"></span></h2>
           <div id="paper-account-controls" hidden>
             <label for="paper-account">가상 계좌</label
-            ><select id="paper-account"></select
+            ><select id="paper-account" aria-label="연습 계좌 선택"></select
             ><button type="button" id="paper-new">계좌 추가</button>
           </div>
           <div id="side" class="switch">
