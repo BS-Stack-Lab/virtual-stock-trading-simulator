@@ -1,10 +1,14 @@
-#workspace #chart-settings .study-menu {
+#workspace.symbol-detail #chart-settings .study-menu {
   display: grid;
-  inset: 100% auto auto 0;
+  inset: auto;
+  position: fixed;
+  top: var(--study-top);
+  left: var(--study-left);
   grid-template-columns: minmax(124px, 2fr) minmax(0, 3fr);
   width: clamp(360px, 35vw, 580px);
   min-width: 0;
-  max-width: calc(100vw - 160px);
+  max-width: calc(100vw - 24px);
+  z-index: 12;
   max-height: min(62vh, 472px);
   padding: 0;
   overflow: hidden;
@@ -142,9 +146,10 @@
   background: var(--fill-neutral-weak);
 }
 
-#workspace.symbol-detail #detail-chart-add {
+#workspace.symbol-detail .chart-tools-end button {
   display: inline-flex;
   gap: 4px;
+  flex: none;
   width: auto;
   padding-inline: 6px;
   align-items: center;
@@ -194,4 +199,17 @@
   border-radius: 6px;
   background: white;
   color: var(--ink);
+}
+
+#workspace.symbol-detail .chart-tools-end {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+#chart-history-all:not([hidden]) {
+  align-self: flex-start;
+  padding: 5px 10px;
+  margin: 2px 8px;
+  border-radius: 8px;
+  background: var(--fill-neutral-weak);
 }

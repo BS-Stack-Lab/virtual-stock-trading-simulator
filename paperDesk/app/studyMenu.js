@@ -270,7 +270,11 @@
     entry.row.classList.add('current');
     entry.button.setAttribute('aria-pressed', 'true');
     title.textContent = entry.label;
-    description.textContent = tooltip.textContent = entry.description;
+    description.textContent = entry.description;
+    tooltip.textContent =
+      entry.control.id === 'chart-sma'
+        ? '단기선이 장기선을 위로 통과하면 골든크로스, 아래로 통과하면 데드크로스라고 해요. 설정한 기간만큼 봉이 쌓여야 선이 표시돼요.'
+        : entry.description;
     volume.hidden = entry.control.id !== 'chart-volume';
     averages.hidden = entry.control.id !== 'chart-sma';
   }
@@ -290,6 +294,19 @@
       list.append(entry.row);
     }
   }
+  const trigger = document.getElementById('detail-chart-add');
+  function placeMenu() {
+    if (!settings.open) return;
+    const anchor = trigger.getBoundingClientRect();
+    const width = fieldset.offsetWidth;
+    const left = Math.max(12, Math.min(anchor.left, innerWidth - width - 12));
+    fieldset.style.setProperty('--study-left', left + 'px');
+    fieldset.style.setProperty('--study-top', anchor.bottom + 6 + 'px');
+  }
+  settings.addEventListener('toggle', placeMenu);
+  window.addEventListener('resize', placeMenu);
+  window.addEventListener('scroll', placeMenu, true);
+
   fieldset.classList.add('study-menu');
   fieldset.replaceChildren(list, detail);
   show(sections.lower[0]);

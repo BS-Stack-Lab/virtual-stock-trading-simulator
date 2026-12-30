@@ -59,6 +59,15 @@ test('누락 봉에는 만료, 잔고 부족에는 거절, 취소 주문에는 �
   );
   assert.equal(a.fills.length, 0);
 });
+test('실제 시세 시장가는 누락된 대상 분봉 다음의 확정 분봉에서 체결한다', () => {
+  const account = newAccount({ source: 'live' });
+  submit(account, order, accept);
+  const stale = { time: accept, end: accept + MINUTE, open: 900000 };
+  const later = { time: accept + 2 * MINUTE, end: accept + 3 * MINUTE, open: 1100000 };
+  assert.equal(settle(account, 'NVDA', [stale, later], later.end - 1), false);
+  assert.equal(settle(account, 'NVDA', [stale, later], later.end), true);
+  assert.equal(account.fills[0].priceUnits, later.open);
+});
 test('저장 실패가 체결, 원장, 잔고를 바꾸지 않는다', () => {
   const a = newAccount();
   submit(a, order, accept);
