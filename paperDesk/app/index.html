@@ -340,7 +340,7 @@
               aria-label="고정 VWAP 기준점 지정"
               title="고정 VWAP 기준점 지정"
             >
-              <img alt="" src="icons/chart-anchor.svg" />
+              <img alt="" src="icons/chart-anchor.svg" /><span>VWAP 기준점</span>
             </button>
             <button
               id="detail-chart-latest"
@@ -348,7 +348,7 @@
               aria-label="최신 봉으로 이동"
               title="최신 봉으로 이동"
             >
-              <img alt="" src="icons/chart-latest.svg" />
+              <img alt="" src="icons/chart-latest.svg" /><span>최신 봉</span>
             </button>
             <button
               id="detail-chart-expand"
@@ -356,7 +356,7 @@
               aria-label="차트 크게보기"
               title="차트 크게보기"
             >
-              <img alt="" src="icons/chart-expand.svg" />
+              <img alt="" src="icons/chart-expand.svg" /><span>차트 크게보기</span>
             </button>
           </div>
         </nav>
@@ -371,6 +371,7 @@
         <div id="chart-overlay-label"></div>
         <div id="plot" tabindex="0"><canvas aria-label="가격 차트"></canvas></div>
         <small id="chart-history-status" role="status"></small>
+        <button id="chart-history-all" type="button" hidden>전체 기간 불러오기</button>
         <div id="chart-studies"></div>
       </section>
       <aside id="right-pane" aria-label="투자 사이드바">

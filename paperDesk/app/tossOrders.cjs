@@ -107,7 +107,7 @@ function settle(account, instrumentId, bars, now) {
     const bar = confirmed.find((candidate) => {
       if (candidate.time < order.eligibleBarAt || candidate.end > (order.sessionClose ?? CLOSE))
         return false;
-      if (!limit) return candidate.time === order.eligibleBarAt;
+      if (!limit) return account.source === 'live' || candidate.time === order.eligibleBarAt;
       return buy ? candidate.low <= limit : candidate.high >= limit;
     });
     if (!bar) {

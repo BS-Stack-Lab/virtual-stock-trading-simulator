@@ -123,10 +123,12 @@ function renderList() {
   }
 }
 function recordStatus(o) {
+  if (o.state === 'pending') {
+    return o.limit ? '체결 대기 · 지정가 조건 확인 중' : '체결 대기 · 확정 분봉 수신 중';
+  }
   if (o.state)
     return (
       {
-        pending: '체결 대기',
         filled: '체결 완료',
         canceled: '취소',
         expired: '만료',
@@ -392,7 +394,14 @@ function chart() {
   chartMaxOffset = viewport?.maxOffset ?? 0;
   if (viewport) chartOffset = viewport.offset;
   const history = detailData?.[usesDailyHistory() ? 'dailyHistory' : 'minuteHistory'];
-  $('chart-history-status').textContent = detailOpen ? (history?.error ?? '') : '';
+  const loadAll = $('chart-history-all');
+  loadAll.hidden = !detailOpen || !usesDailyHistory() || !history?.nextBefore;
+  loadAll.disabled = Boolean(history?.loading);
+  $('chart-history-status').textContent = detailOpen
+    ? history?.loading
+      ? '과거 시세를 불러오는 중이에요.'
+      : (history?.error ?? '')
+    : '';
 }
 function chartHistoryBars() {
   const history = detailData?.[usesDailyHistory() ? 'dailyHistory' : 'minuteHistory'];
@@ -408,7 +417,7 @@ function moveChart(offset, towardOlder) {
   chart();
   if (towardOlder && chartOffset === chartMaxOffset) void loadOlderChart();
 }
-async function loadOlderChart() {
+async function loadOlderChart(all = false) {
   const data = detailData;
   const requestedInterval = interval;
   const kind = usesDailyHistory() ? '1d' : '1m';
@@ -417,26 +426,36 @@ async function loadOlderChart() {
   history.loading = true;
   history.error = '';
   chart();
-  const result = await requestDetail(data, kind, { before: history.nextBefore });
-  if (detailData !== data) return;
-  history.loading = false;
-  if (result) {
+  do {
+    const cursor = history.nextBefore;
+    const result = await requestDetail(data, kind, { before: cursor });
+    if (detailData !== data) return;
+    if (!result) {
+      history.error = '이전 시세를 가져오지 못했어요. 다시 시도해 주세요.';
+      break;
+    }
     const oldest = history.bars[0]?.time ?? Infinity;
     const older = result.bars.filter((bar) => bar.time < oldest);
     history.bars = [...older, ...history.bars];
     history.nextBefore =
-      older.length && result.nextBefore && result.nextBefore < history.nextBefore
-        ? result.nextBefore
-        : null;
-    if (interval !== requestedInterval) return;
-    if (chartOffset === chartMaxOffset) chartOffset = Infinity;
-    chart();
-    void loadMarketStudies();
-  } else {
-    history.error = '이전 시세를 가져오지 못했어요. 다시 시도해 주세요.';
-    chart();
+      Date.parse(result.nextBefore) < Date.parse(cursor) ? result.nextBefore : null;
+    if (all && history.nextBefore && interval === requestedInterval)
+      await new Promise((resolve) => setTimeout(resolve, 350));
+  } while (all && history.nextBefore && detailData === data && interval === requestedInterval);
+  history.loading = false;
+  if (detailData !== data) return;
+  if (all && !history.nextBefore && !history.error && history.bars.length) {
+    const first = new Date(history.bars[0].time).toLocaleDateString('ko-KR', {
+      timeZone: data.currency === 'KRW' ? 'Asia/Seoul' : 'America/New_York',
+    });
+    history.error = '토스 제공 범위 조회 완료 · 최초 봉 ' + first;
   }
+  if (!all && interval === requestedInterval && chartOffset === chartMaxOffset)
+    chartOffset = Infinity;
+  chart();
+  void loadMarketStudies();
 }
+$('chart-history-all').onclick = () => void loadOlderChart(true);
 $('plot').addEventListener(
   'wheel',
   (event) => {
@@ -447,10 +466,11 @@ $('plot').addEventListener(
   { passive: false },
 );
 $('plot').addEventListener('keydown', (event) => {
-  if (!detailOpen || !['ArrowLeft', 'ArrowRight', 'End'].includes(event.key)) return;
+  if (!detailOpen || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
-  const towardOlder = event.key === 'ArrowLeft';
-  moveChart(event.key === 'End' ? 0 : chartOffset + (towardOlder ? 5 : -5), towardOlder);
+  const towardOlder = event.key === 'ArrowLeft' || event.key === 'Home';
+  if (event.key === 'Home') moveChart(chartMaxOffset, true);
+  else moveChart(event.key === 'End' ? 0 : chartOffset + (towardOlder ? 5 : -5), towardOlder);
 });
 const plot = $('plot');
 let chartDrag;
@@ -1541,9 +1561,12 @@ function renderDetail() {
     const bids = validLevels('bids').sort((a, b) => Number(b.price) - Number(a.price));
     const base = rankingSummary?.basePrice;
     const depthMax = Math.max(1, ...[...asks, ...bids].map((level) => Number(level.volume)));
-    const quoteRows = (levels, bid) =>
-      levels
+    const quoteRows = (levels, bid) => {
+      const missing = Array(Math.max(0, 10 - levels.length)).fill(null);
+      const rows = bid ? [...levels, ...missing] : [...missing, ...levels];
+      return rows
         .map((level) => {
+          if (!level) return '<tr class="book-missing"><td></td><td>—</td><td></td></tr>';
           const price = Number(level.price);
           const quantity = Number(level.volume);
           const label = quantity.toLocaleString();
@@ -1576,6 +1599,7 @@ function renderDetail() {
           );
         })
         .join('');
+    };
     const bestAsk = Number(asks.at(-1)?.price);
     const bestBid = Number(bids[0]?.price);
     const spread = bestAsk >= bestBid ? detailMoney(Math.round((bestAsk - bestBid) * 10000)) : '—';
@@ -1601,7 +1625,12 @@ function renderDetail() {
   const bookTime = Date.parse(book?.timestamp);
   $('quote-source').textContent = hasBook
     ? (detailData.bookLive ? '토스증권 실시간 호가' : '토스증권 조회 호가') +
-      (Number.isFinite(bookTime) ? ' · ' + detailKoreaTime.format(bookTime) + ' KST' : '')
+      (Number.isFinite(bookTime) ? ' · ' + detailKoreaTime.format(bookTime) + ' KST' : '') +
+      ' · 매도 ' +
+      book.asks.length +
+      '단계 / 매수 ' +
+      book.bids.length +
+      '단계'
     : stock.book && !row
       ? '최우선 매수·매도 호가'
       : detailData?.book === null
