@@ -1063,10 +1063,6 @@ main {
   border-radius: 8px;
   color: var(--dim);
 }
-.app-nav button[aria-pressed='true'] {
-  color: var(--ink);
-  background: var(--blue50);
-}
 #workspace {
   grid-template-columns: minmax(330px, 1.65fr) minmax(300px, 1fr) minmax(315px, 0.9fr);
   grid-template-rows: 96px minmax(0, 1fr);
@@ -1453,7 +1449,6 @@ main {
   border-top: 1px solid var(--line);
   padding: 12px 0;
 }
-.app-nav button:hover,
 dialog button.close:hover {
   background: var(--blue50);
 }
@@ -1546,7 +1541,7 @@ header #filter input {
 
 #market-overview {
   grid-area: overview;
-  overflow: auto;
+  overflow: visible;
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--line);
@@ -1604,7 +1599,7 @@ header #filter input {
 }
 #workspace:not(.symbol-detail) {
   grid-template-columns: minmax(0, 1fr) clamp(280px, 19.2vw, 368px);
-  grid-template-rows: clamp(230px, 29vh, 330px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(360px, 1fr);
   grid-template-areas: 'overview side' 'watch side';
 }
 #workspace.rail-collapsed:not(.symbol-detail) {
@@ -1832,9 +1827,10 @@ header #filter input {
   min-width: 0;
   margin: 0;
   padding: 2px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  overflow: visible;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px;
   background: #0220470d;
 }
 .ranking-group legend,
@@ -1998,22 +1994,6 @@ header #filter input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .ranking-name:hover > span,
-  .ranking-scroll tr:focus-within .ranking-name > span {
-    width: max-content;
-    animation: ranking-name-scroll 5s 400ms ease-in-out 2 alternate;
-  }
-}
-@keyframes ranking-name-scroll {
-  15% {
-    transform: translateX(0);
-  }
-  85%,
-  100% {
-    transform: translateX(min(0px, calc(100cqi - 100%)));
-  }
-}
 .ranking-scroll tbody tr {
   height: 44px;
 }
@@ -2131,4 +2111,61 @@ header #filter input {
   .segmented-control[data-segment-ready] .segmented-selection {
     transition: none;
   }
+}
+
+dialog button.close {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border-radius: 11px;
+  line-height: 1;
+}
+.ranking-stock-row .ranking-name,
+.ranking-stock-row .ranking-name:hover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #1a1f29e3;
+  background: transparent;
+}
+.ranking-name > span {
+  min-width: 0;
+}
+.ranking-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+#portfolio #tabs.segmented-control {
+  gap: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--fill-neutral-weak);
+}
+#portfolio #tabs.segmented-control button {
+  flex: 1 1 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.252;
+}
+#portfolio #tabs.segmented-control button.active {
+  color: var(--text-primary);
+  font-weight: 590;
+}
+.browser-mode .desktop-update {
+  display: none;
+}
+#account-balances button {
+  text-align: left;
+}
+
+.app-nav button:hover:not(:disabled) {
+  background: transparent;
 }

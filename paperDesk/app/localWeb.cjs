@@ -3,6 +3,7 @@ const { randomBytes } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const { join, extname } = require('node:path');
 
+const { createTradeRelay } = require('./tradeRelay.cjs');
 const host = '127.0.0.1';
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -38,10 +39,13 @@ function serveAsset(path, response) {
   response.once('close', () => stream.destroy());
 }
 
-function createLocalWeb(snapshot) {
+function createLocalWeb(snapshot, connectTrades) {
   const token = randomBytes(32).toString('hex');
   const handlers = new Map();
   let origin;
+  const tradeRelay = createTradeRelay(connectTrades, (input) =>
+    handlers.get('market:detail')(input),
+  );
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Referrer-Policy', 'no-referrer');
@@ -67,6 +71,17 @@ function createLocalWeb(snapshot) {
       return;
     }
     try {
+      if (method === 'GET' && url.startsWith('/api/trades-stream?')) {
+        const { searchParams } = new URL(url, origin);
+        const symbol = searchParams.get('symbol');
+        const currency = searchParams.get('currency');
+        if (!/^[A-Z0-9.-]{1,20}$/.test(symbol ?? '') || !['KRW', 'USD'].includes(currency)) {
+          response.writeHead(400).end();
+          return;
+        }
+        tradeRelay.subscribe(symbol, currency, response);
+        return;
+      }
       if (method === 'GET' && url === '/api/state') {
         json(response, 200, snapshot());
         return;
@@ -124,6 +139,7 @@ function createLocalWeb(snapshot) {
       });
     },
     close() {
+      tradeRelay.close();
       server.close();
     },
   };

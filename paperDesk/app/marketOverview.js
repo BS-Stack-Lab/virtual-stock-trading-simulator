@@ -25,10 +25,13 @@
     if (!values || values.length < 2)
       return '<span class="indicator-baseline" aria-hidden="true"></span>';
     const minimum = Math.min(...values);
-    const range = Math.max(...values) - minimum || 1;
+    const range = Math.max(...values) - minimum;
     const points = values
       .map((value, index) =>
-        [(index * 100) / (values.length - 1), 27 - ((value - minimum) * 24) / range].join(','),
+        [
+          (index * 100) / (values.length - 1),
+          range ? 27 - ((value - minimum) * 24) / range : 15,
+        ].join(','),
       )
       .join(' ');
     const color = values.at(-1) < values[0] ? 'down' : 'up';
@@ -61,7 +64,13 @@
     XAU: 'Gold API · USD/트로이온스',
   };
   const won = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
-  window.marketOverviewMarkup = (overview, exchangeRate, lastExchangeRate, external) => {
+  window.marketOverviewMarkup = (
+    overview,
+    exchangeRate,
+    lastExchangeRate,
+    external,
+    exchangeHistory,
+  ) => {
     function card([key, name, unit = ''], featured = false) {
       const isFx = key === 'FX';
       const quote = external?.[key];
@@ -85,8 +94,9 @@
           <span>${name}</span><strong${Number.isFinite(value) ? '' : ' class="indicator-unavailable"'}>${label}</strong>
           ${source ? `<small>${source}${quote?.stale && Number.isFinite(value) ? ' · 최근 수신' : ''}</small>` : ''}
           ${isFx && exchangeRate == null && Number.isFinite(value) ? '<small>최근 수신 환율</small>' : ''}
+          ${isFx && Number.isFinite(value) && (exchangeHistory?.length ?? 0) < 2 ? '<small>환율 기록 수집 중</small>' : ''}
         </div>
-        <div class="indicator-plot">${sparkline(key, quote?.history ?? overview?.history[key], source)}</div>
+        <div class="indicator-plot">${sparkline(key, isFx ? exchangeHistory : (quote?.history ?? overview?.history[key]), isFx ? '세션에서 받은 환율 기록' : source)}</div>
       </article>`;
     }
     return `<div class="indicator-summary">

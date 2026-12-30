@@ -205,6 +205,14 @@ function createClient(
   }
   return {
     authenticate,
+    async tradeSocket(rejectedToken = false) {
+      if (rejectedToken) expires = 0;
+      await authenticate();
+      const { WebSocket } = require('undici');
+      return new WebSocket('wss://openapi-ws.tossinvest.com/ws/v1', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+    },
     candles,
     stockStudy: (symbol, kind, until) =>
       read('/api/v1/stocks/' + symbol + '/' + studyResources[kind], {

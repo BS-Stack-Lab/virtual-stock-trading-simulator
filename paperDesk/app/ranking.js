@@ -9,7 +9,6 @@
   let browsing = false;
   const watch = document.getElementById('watch');
   const integer = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
-  const amountNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
   const compactWon = new Intl.NumberFormat('ko-KR', {
     notation: 'compact',
@@ -30,6 +29,17 @@
   let request = 0;
   let live = false;
   let favorites = new Set();
+  let displayCurrency = localStorage.getItem('display-currency') === 'KRW' ? 'KRW' : 'USD';
+  let fx;
+  let lastRanking;
+  function convert(value, source) {
+    if (source === displayCurrency) return value;
+    return fx > 0 ? (displayCurrency === 'KRW' ? value * fx : value / fx) : NaN;
+  }
+  document.addEventListener('display-currency', ({ detail }) => {
+    displayCurrency = detail;
+    if (lastRanking) render(...lastRanking);
+  });
   const numeric = (value) => (value == null || value === '' ? NaN : Number(value));
   const format = (value, formatter, suffix = '') =>
     Number.isFinite(value) ? formatter.format(value) + suffix : '—';
@@ -97,15 +107,21 @@
         const price = numeric(row.price?.lastPrice);
         const change = numeric(row.price?.changeRate) * 100;
         const shares = numeric(row.shares);
-        const money = (value) =>
-          row.currency === 'USD' ? format(value, dollars) : format(value, integer, '원');
+        const isWon = displayCurrency === 'KRW';
+        const money = (value, compact = false) =>
+          format(
+            value,
+            isWon ? (compact ? compactWon : integer) : compact ? compactDollars : dollars,
+            isWon ? '원' : '',
+          );
+        const turnoverCurrency = market === 'US' && type.startsWith('TOSS_') ? 'USD' : 'KRW';
+        const turnover = convert(numeric(row.tradingAmount), turnoverCurrency);
+        const marketCap = shares > 0 && price > 0 ? shares * price : NaN;
         const criterion = type.endsWith('_VOLUME')
           ? format(numeric(row.tradingVolume), integer, '주')
           : type.startsWith('TOP_')
             ? percent(change)
-            : row.currency === 'KRW' || type.startsWith('TOSS_')
-              ? money(numeric(row.tradingAmount))
-              : format(numeric(row.tradingAmount), amountNumber);
+            : money(turnover, true);
         tr.className = 'ranking-stock-row';
         tr.onclick = (event) => {
           if (event.target.closest('.ranking-heart')) return;
@@ -115,7 +131,7 @@
                 market,
                 name: row.name ?? row.symbol,
                 symbol: row.symbol,
-                price: money(price),
+                price: money(convert(price, row.currency)),
                 nativePrice: price,
                 tradingAmount: numeric(row.tradingAmount),
                 change: percent(change),
@@ -130,10 +146,10 @@
         [
           row.rank ?? '—',
           row.name ? row.name + ' · ' + row.symbol : row.symbol,
-          money(price),
+          money(convert(price, row.currency)),
           percent(change),
           criterion,
-          money(shares > 0 && price > 0 ? shares * price : NaN),
+          money(convert(marketCap, row.currency), true),
           row.industry ?? '—',
         ].forEach((value, index) => {
           const cell = tr.insertCell();
@@ -144,6 +160,13 @@
             name.title = value;
             const label = document.createElement('span');
             label.textContent = value;
+            if (row.symbol === '005930') {
+              const image = document.createElement('img');
+              image.className = 'ranking-logo';
+              image.src = 'icons/samsung.svg';
+              image.alt = '';
+              name.append(image);
+            }
             name.append(label);
             cell.append(name);
           } else if (index === 6 && row.industry) {
@@ -151,18 +174,6 @@
             tag.className = 'ranking-industry';
             tag.textContent = value;
             cell.append(tag);
-          } else if ((index === 4 || index === 5) && value.length > 11 && !value.endsWith('%')) {
-            const number =
-              index === 5
-                ? shares * price
-                : numeric(type.endsWith('_VOLUME') ? row.tradingVolume : row.tradingAmount);
-            const isWon = value.endsWith('원');
-            cell.textContent = format(
-              number,
-              isWon || !value.startsWith('$') ? compactWon : compactDollars,
-              isWon ? '원' : value.endsWith('주') ? '주' : '',
-            );
-            cell.title = value;
           } else cell.textContent = value;
           if (value === '—') cell.title = '토스증권 데이터 미수신';
           if (index === 3 || (index === 4 && type.startsWith('TOP_')))
@@ -179,6 +190,7 @@
   async function load() {
     const id = ++request;
     rows.replaceChildren();
+    lastRanking = null;
     const { marketCountry, type, duration, excludeInvestmentCaution } = form.elements;
     const moving = type.value.startsWith('TOP_');
     duration.options[0].disabled = moving;
@@ -216,7 +228,8 @@
         ? '조회 시점 실시간 순위 · 새로고침으로 갱신'
         : ''
       : '시장 순위를 불러오지 못했어요.';
-    render(results, rankingType);
+    lastRanking = [results, rankingType];
+    render(...lastRanking);
   }
 
   function updateView() {
@@ -248,6 +261,11 @@
     void load();
   };
   window.desk.subscribe((state) => {
+    const nextFx = state.toss?.exchangeRate ?? state.toss?.lastExchangeRate;
+    if (nextFx !== fx) {
+      fx = nextFx;
+      if (lastRanking) render(...lastRanking);
+    }
     favorites = new Set(
       (state.rankingFavorites ?? []).map(({ market, symbol }) => market + ':' + symbol),
     );
