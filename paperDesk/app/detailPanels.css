@@ -172,3 +172,56 @@
   font-weight: 600;
   color: var(--ink);
 }
+
+.detail-book-quantity,
+.detail-book-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.detail-book-quantity button,
+.detail-book-summary > div {
+  padding: 8px 4px;
+  border-radius: 8px;
+  background: var(--fill-neutral-weak);
+  text-align: center;
+}
+
+.detail-book-quantity button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--blue);
+  color: var(--ink);
+}
+
+.detail-book-summary {
+  margin: 0 0 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.detail-book-summary dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#detail-quotes .detail-quote-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#detail-quotes #toss-depth table {
+  table-layout: fixed;
+}
+
+#detail-quotes #toss-depth :is(th, td) {
+  padding-inline: 4px;
+}
+
+#detail-quotes #toss-depth th {
+  text-align: center;
+}
+
+#detail-quotes #toss-depth button small {
+  display: block;
+}

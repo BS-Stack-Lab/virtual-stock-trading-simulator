@@ -6,6 +6,13 @@
   const metric = document.getElementById('ranking-metric');
   const search = document.getElementById('search');
   const catalogHeading = document.getElementById('catalog-heading');
+  const logos = new Map([
+    ['KR:005930', 'samsung'],
+    ['KR:005935', 'samsung'],
+    ['KR:000660', 'sk-hynix'],
+    ['US:NVDA', 'nvidia'],
+    ['US:AAPL', 'apple'],
+  ]);
   let browsing = false;
   const watch = document.getElementById('watch');
   const integer = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
@@ -161,14 +168,13 @@
             name.title = value;
             const label = document.createElement('span');
             label.textContent = value;
-            {
-              const image = document.createElement('img');
-              image.className = 'ranking-logo';
-              image.src =
-                row.symbol === '005930' ? 'icons/samsung.svg' : 'icons/security-placeholder.svg';
-              image.alt = '';
-              name.append(image);
-            }
+            const brand = logos.get(market + ':' + row.symbol);
+            const logo = document.createElement('img');
+            logo.className = 'ranking-logo';
+            logo.alt = '';
+            logo.loading = 'lazy';
+            logo.src = 'icons/' + (brand ?? 'security-placeholder') + '.svg';
+            name.append(logo);
             name.append(label);
             cell.append(name);
           } else if (index === 6 && row.industry) {

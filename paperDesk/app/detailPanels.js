@@ -100,9 +100,25 @@
       quotes.dataset.bookView = key || 'closed';
     },
   );
-  const quoteHint = document.createElement('p');
+  const quoteHint = document.createElement('div');
   quoteHint.className = 'detail-book-order-hint';
-  quoteHint.textContent = '호가를 선택해 지정가를 입력할 수 있어요.';
+  const instructions = document.createElement('p');
+  instructions.textContent = '수량을 고른 뒤 호가를 선택하면 지정가 주문에 반영돼요.';
+  const bookQuantity = document.createElement('div');
+  bookQuantity.className = 'detail-book-quantity';
+  bookQuantity.setAttribute('role', 'group');
+  bookQuantity.setAttribute('aria-label', '호가 주문 수량');
+  for (const count of [1, 10, 100]) {
+    const preset = button(count + '주', () => {
+      qty.value = count;
+      qty.dispatchEvent(new Event('input', { bubbles: true }));
+      for (const option of bookQuantity.children)
+        option.setAttribute('aria-pressed', String(option === preset));
+    });
+    preset.setAttribute('aria-pressed', 'false');
+    bookQuantity.append(preset);
+  }
+  quoteHint.append(instructions, bookQuantity);
   quotes.querySelector('.detail-quote-body').prepend(quoteHint);
   quoteTabs.sync();
 

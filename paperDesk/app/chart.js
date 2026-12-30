@@ -35,6 +35,13 @@ function aggregate(bars, interval) {
   }
   return groups;
 }
+const defaultAverages = [5, 20, 60, 120].map((period, index) => ({
+  period,
+  color: ['#179b69', '#f04452', '#e88312', '#9445bf'][index],
+  width: 1,
+  source: 'close',
+}));
+window.defaultChartAverages = defaultAverages;
 window.drawChart = function (
   stock,
   interval,
@@ -74,13 +81,14 @@ window.drawChart = function (
     isDomestic,
     marketSeries,
   });
+  const averageStyles = window.studyAverageOptions ?? defaultAverages;
   const averages = showAverages
-    ? [5, 20, 60, 120].map((period) => {
+    ? averageStyles.map(({ period, source: field }) => {
         let sum = 0;
         return source
           .map((bar, i) => {
-            sum += bar.close;
-            if (i >= period) sum -= source[i - period].close;
+            sum += bar[field];
+            if (i >= period) sum -= source[i - period][field];
             return i >= period - 1 ? sum / period : null;
           })
           .slice(offset, end);
@@ -210,7 +218,7 @@ window.drawChart = function (
   [...averages, ...bands, ...extra].forEach((series, index) => {
     const color =
       index < averages.length
-        ? ['#179b69', '#f04452', '#e88312', '#9445bf'][index]
+        ? averageStyles[index].color
         : index < averages.length + bands.length
           ? '#5364bb'
           : overlayColors[
@@ -219,7 +227,14 @@ window.drawChart = function (
             ];
     for (let i = 1; i < series.length; i++) {
       if (series[i - 1] !== null && series[i] !== null)
-        line(x(i - 1), y(series[i - 1]), x(i), y(series[i]), color, 1.25);
+        line(
+          x(i - 1),
+          y(series[i - 1]),
+          x(i),
+          y(series[i]),
+          color,
+          averageStyles[index]?.width ?? 1.25,
+        );
       else if (series[i] !== null) {
         c.fillStyle = color;
         c.fillRect(x(i) - 1, y(series[i]) - 1, 3, 3);
