@@ -3,7 +3,8 @@
   if (location.protocol !== 'http:' || !settings) return;
 
   const descriptions = {
-    'chart-sma': '최근 5·20·60·120개 일봉 종가의 단순평균으로 가격 흐름을 비교해요.',
+    'chart-sma':
+      '설정한 기간의 일봉 가격을 평균 내어 추세를 보여줘요. 기간마다 종가·시가·고가·저가를 선택할 수 있어요.',
     'chart-bands': '20개 봉의 평균과 표준편차를 사용해 가격 변동 범위를 그려요.',
     ichimoku: '전환선·기준선과 구름대로 추세와 지지·저항 구간을 살펴봐요.',
     supertrend: '평균 실제 범위(ATR)를 사용해 가격 추세와 전환점을 표시해요.',
@@ -129,7 +130,101 @@
   const reset = element('button', 'study-menu-reset', '초기화');
   reset.type = 'button';
   volume.append(reset);
-  detail.append(heading, description, volume);
+  const averages = element('div', 'study-menu-averages');
+  const averageDefaults = window.defaultChartAverages;
+  const averageOptions = averageDefaults.map((option) => ({ ...option }));
+  const priceFields = { close: '종가', open: '시가', high: '고가', low: '저가' };
+  try {
+    const saved = JSON.parse(localStorage.getItem('study-average-options'));
+    if (
+      Array.isArray(saved) &&
+      saved.length >= 1 &&
+      saved.length <= 8 &&
+      saved.every(
+        (option) =>
+          option &&
+          Number.isInteger(option.period) &&
+          option.period >= 1 &&
+          option.period <= 500 &&
+          /^#[\da-f]{6}$/i.test(option.color) &&
+          [1, 2, 3].includes(option.width) &&
+          Object.hasOwn(priceFields, option.source),
+      )
+    ) {
+      averageOptions.splice(0, averageOptions.length, ...saved);
+    }
+  } catch {
+    // Use defaults for a damaged local preference.
+  }
+  window.studyAverageOptions = averageOptions;
+  function saveAverages() {
+    localStorage.setItem('study-average-options', JSON.stringify(averageOptions));
+    document.getElementById('chart-sma').dispatchEvent(new Event('change'));
+  }
+  function renderAverages() {
+    averages.replaceChildren();
+    averageOptions.forEach((option, index) => {
+      const row = element('div', 'study-menu-average');
+      const caption = '기간 ' + (index + 1);
+      const colorInput = element('input');
+      colorInput.type = 'color';
+      colorInput.value = option.color;
+      const widthInput = element('select');
+      for (const width of [1, 2, 3]) widthInput.add(new Option(width + 'px', width));
+      widthInput.value = option.width;
+      const fieldInput = element('select');
+      for (const [key, label] of Object.entries(priceFields))
+        fieldInput.add(new Option(label, key));
+      fieldInput.value = option.source;
+      const periodInput = element('input');
+      periodInput.type = 'number';
+      periodInput.min = '1';
+      periodInput.max = '500';
+      periodInput.value = option.period;
+      row.append(element('span', '', caption));
+      for (const [input, key, label] of [
+        [colorInput, 'color', '색상'],
+        [widthInput, 'width', '선 두께'],
+        [fieldInput, 'source', '가격 기준'],
+        [periodInput, 'period', '봉 수'],
+      ]) {
+        input.setAttribute('aria-label', caption + ' ' + label);
+        input.addEventListener('change', () => {
+          if (input.value && input.checkValidity()) {
+            option[key] = key === 'period' || key === 'width' ? Number(input.value) : input.value;
+            saveAverages();
+          }
+          input.value = option[key];
+        });
+        row.append(input);
+      }
+      if (index > 0) {
+        const remove = element('button', '', '×');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', caption + ' 제거');
+        remove.onclick = () => {
+          averageOptions.splice(index, 1);
+          saveAverages();
+          renderAverages();
+        };
+        row.append(remove);
+      }
+      averages.append(row);
+    });
+    const add = element('button', 'study-menu-reset', '+ 기간 추가');
+    add.type = 'button';
+    add.disabled = averageOptions.length >= 8;
+    add.onclick = () => {
+      const index = averageOptions.length;
+      averageOptions.push({ ...averageDefaults[index % averageDefaults.length] });
+      saveAverages();
+      renderAverages();
+      averages.querySelectorAll('input[type="number"]')[index].focus();
+    };
+    averages.append(add);
+  }
+  renderAverages();
+  detail.append(heading, description, volume, averages);
 
   function syncVolumeInputs() {
     preferred.value = options.color;
@@ -177,6 +272,7 @@
     title.textContent = entry.label;
     description.textContent = tooltip.textContent = entry.description;
     volume.hidden = entry.control.id !== 'chart-volume';
+    averages.hidden = entry.control.id !== 'chart-sma';
   }
 
   for (const [section, entries] of Object.entries(sections)) {

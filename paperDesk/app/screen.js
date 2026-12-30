@@ -302,7 +302,7 @@ const usesDailyHistory = () => interval === 0 || typeof interval === 'string';
 function detailBars() {
   return usesDailyHistory()
     ? (detailData?.daily ?? [])
-    : rankingQuoteDetail
+    : rankingQuoteDetail || (state.toss?.live && detailData)
       ? (detailData?.minute ?? [])
       : stock.bars;
 }
@@ -349,7 +349,18 @@ function chart() {
   const daily = detailOpen && interval === 0;
   const showAverages = $('chart-sma').checked && daily && bars.length >= 5 && !isLine;
   const showBands = $('chart-bands').checked;
-  $('detail-averages').hidden = !showAverages;
+  const averageLegend = $('detail-averages');
+  const averageOptions = window.studyAverageOptions;
+  averageLegend.hidden = !showAverages;
+  if (showAverages && averageOptions) {
+    const periods = averageOptions.map(({ period, color }) => {
+      const label = document.createElement('b');
+      label.textContent = period;
+      label.style.color = color;
+      return label;
+    });
+    averageLegend.replaceChildren('이동평균선 ', ...periods);
+  }
   $('chart-bands-label').hidden = !showBands;
 
   const isDomestic = rankingQuoteDetail?.market === 'KR';
@@ -794,9 +805,16 @@ $('detail-chart-clear').onclick = () => {
   chart();
 };
 $('detail-chart-add').onclick = () => {
-  $('chart-settings').open = true;
-  $('chart-settings').querySelector('summary').focus();
+  const settings = $('chart-settings');
+  settings.open = !settings.open;
+  if (settings.open)
+    (
+      settings.querySelector('.study-menu-item.current button') ?? settings.querySelector('summary')
+    ).focus();
 };
+$('chart-settings').addEventListener('toggle', () => {
+  $('detail-chart-add').setAttribute('aria-expanded', String($('chart-settings').open));
+});
 $('detail-chart-anchor').onclick = () => {
   const control = $('chart-study-anchored');
   if (!control.checked) control.click();
@@ -1436,6 +1454,7 @@ function openDetailData() {
     currency: row?.market === 'KR' || domesticTicket() ? 'KRW' : 'USD',
   };
   detailData = data;
+  if (!usesDailyHistory()) void loadDetailMinute();
   queueDetailTrades();
   connectDetailBook();
   loadMarketStudies();
@@ -1557,9 +1576,23 @@ function renderDetail() {
           );
         })
         .join('');
+    const bestAsk = Number(asks.at(-1)?.price);
+    const bestBid = Number(bids[0]?.price);
+    const spread = bestAsk >= bestBid ? detailMoney(Math.round((bestAsk - bestBid) * 10000)) : '—';
+    const quantityTotal = (levels) =>
+      levels.reduce((total, level) => total + Number(level.volume), 0).toLocaleString();
+    const summary =
+      '<dl class="detail-book-summary"><div><dt>매도 잔량 합계</dt><dd>' +
+      quantityTotal(asks) +
+      '</dd></div><div><dt>최우선 호가 차이</dt><dd>' +
+      spread +
+      '</dd></div><div><dt>매수 잔량 합계</dt><dd>' +
+      quantityTotal(bids) +
+      '</dd></div></dl>';
     updateHTML(
       'toss-depth',
-      '<table aria-label="토스증권 호가"><thead><tr><th>매도 잔량</th><th>가격</th><th>매수 잔량</th></tr></thead><tbody>' +
+      summary +
+        '<table aria-label="토스증권 호가"><thead><tr><th>매도 잔량</th><th>가격</th><th>매수 잔량</th></tr></thead><tbody>' +
         quoteRows(asks, false) +
         quoteRows(bids, true) +
         '</tbody></table>',

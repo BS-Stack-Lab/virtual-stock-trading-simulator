@@ -28,14 +28,14 @@ const brokerSymbol = (instrumentId) => instrumentId.replace('/', '.');
 const marketDate = (time) => Math.floor((time + 9 * 3600000) / 86400000);
 
 async function detailDailyCandles(source, symbol, currency, isCurrent) {
-  const first = await source.candles(symbol, undefined, 200, '1d', currency);
+  const first = await source.candles(symbol, undefined, 200, '1d', currency, currency === 'USD');
   if (!first.bars.length) return first;
   const cutoff = marketDate(first.bars.at(-1).time) - 364;
   let history = first.bars;
   let nextHistoryBefore = first.nextBefore;
   if (marketDate(history[0].time) > cutoff && first.nextBefore && isCurrent()) {
     const previous = await source
-      .candles(symbol, first.nextBefore, 100, '1d', currency)
+      .candles(symbol, first.nextBefore, 100, '1d', currency, currency === 'USD')
       .catch(() => null);
     if (previous) {
       history = [...previous.bars, ...history];
@@ -627,7 +627,14 @@ function createSession({ getAccount, commit, selected, active, publish }) {
                     input.currency,
                     () => live && source === client,
                   )
-                : await source.candles(input.symbol, input.before, 200, input.kind, input.currency);
+                : await source.candles(
+                    input.symbol,
+                    input.before,
+                    200,
+                    input.kind,
+                    input.currency,
+                    input.kind === '1d' && input.currency === 'USD',
+                  );
           if (source !== client || !live) throw Error('DATA_UNAVAILABLE');
           return result;
         }),

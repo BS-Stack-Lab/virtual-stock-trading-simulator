@@ -57,8 +57,9 @@
   text-align: left;
 }
 
-.study-menu-item:has(input:checked) button {
-  color: var(--blue700);
+.study-menu-item.current button {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .study-menu-item input,
@@ -139,4 +140,58 @@
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--fill-neutral-weak);
+}
+
+#workspace.symbol-detail #detail-chart-add {
+  display: inline-flex;
+  gap: 4px;
+  width: auto;
+  padding-inline: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.study-menu-item input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--dim);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.study-menu-item input:checked {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.study-menu-item input:checked::after {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border: solid white;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.study-menu-item input:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.study-menu-average {
+  display: grid;
+  grid-template-columns: minmax(42px, 1fr) 28px 48px 51px 48px 20px;
+  align-items: center;
+  gap: 4px;
+  margin-block: 6px;
+}
+
+.study-menu-average :is(input, select) {
+  width: 100%;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
 }

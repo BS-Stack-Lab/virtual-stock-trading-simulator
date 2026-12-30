@@ -148,12 +148,19 @@ function createClient(
       });
     return issuing;
   }
-  async function candles(symbol, before, count, interval = '1m', currency = 'USD') {
+  async function candles(
+    symbol,
+    before,
+    count,
+    interval = '1m',
+    currency = 'USD',
+    adjusted = false,
+  ) {
     const query = new URLSearchParams({
       symbol,
       interval,
       count: String(count),
-      adjusted: 'false',
+      adjusted: String(adjusted),
     });
     if (before) query.set('before', before);
     const path = '/api/v1/candles?' + query;
