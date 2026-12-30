@@ -488,7 +488,7 @@ async function boot() {
     fs.copyFileSync(file, file + '.pre-1.1', fs.constants.COPYFILE_EXCL);
   changeMode(false, 'fixture', !fs.existsSync(file));
 
-  if (webMode) webServer = require('./localWeb.cjs').createLocalWeb(snapshot);
+  if (webMode) webServer = require('./localWeb.cjs').createLocalWeb(snapshot, toss.tradeSocket);
   else {
     Menu.setApplicationMenu(
       process.platform === 'darwin'

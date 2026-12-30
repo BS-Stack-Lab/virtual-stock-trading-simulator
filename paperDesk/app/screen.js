@@ -15,6 +15,12 @@ function money(v, usdFormatter = fmt) {
     return sign + wonFormat.format(amount * exchangeRate) + '원';
   return sign + '$' + usdFormatter.format(amount);
 }
+function accountMoney(value) {
+  const fx = state?.toss?.exchangeRate ?? state?.toss?.lastExchangeRate;
+  return validRate(fx) && Number.isFinite(value)
+    ? wonFormat.format((value / 10000) * fx) + '원'
+    : '환율 대기';
+}
 const signed = (v) => (v > 0 ? '+' + money(v) : money(v));
 const rate = (v) => (Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '');
 const tone = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
@@ -150,13 +156,13 @@ function renderPortfolio() {
   });
   const initial = a.cashEntries?.[0]?.deltaUnits ?? 100000000;
   const pnl = net - initial - a.realized;
-  $('total').textContent = money(net);
+  $('total').textContent = accountMoney(net);
   $('return').textContent = initial === 0 ? '—' : rate((net / initial - 1) * 100) || '시세 대기';
   $('return').className = tone(net - initial);
-  $('cash').textContent = money(state.funds.cash);
-  $('unrealized').textContent = signed(pnl);
+  $('cash').textContent = accountMoney(state.funds.cash);
+  $('unrealized').textContent = accountMoney(pnl);
   $('unrealized').className = tone(pnl);
-  $('realized').textContent = signed(a.realized);
+  $('realized').textContent = accountMoney(a.realized);
   $('realized').className = tone(a.realized);
   $('holdingCount').textContent = positions.length;
   $('pendingCount').textContent = orders.length;
@@ -218,7 +224,7 @@ function unitPrice() {
 }
 function maximum() {
   const native = unitPrice();
-  const fx = state.toss?.exchangeRate;
+  const fx = state.toss?.exchangeRate ?? state.toss?.lastExchangeRate;
   const unit = domesticTicket() ? (validRate(fx) ? Math.round(native / fx) : NaN) : native;
   return isBuy
     ? unit > 0
@@ -275,6 +281,7 @@ function renderOrder() {
     state.failed ||
     (toss && !state.toss.canTrade) ||
     !$('order').checkValidity() ||
+    $('qty').valueAsNumber > maximum() ||
     !(unitPrice() > 0);
 }
 function detailMoney(value) {
@@ -454,6 +461,7 @@ function render(next) {
       validRate(exchangeRate) ? exchangeRate : null,
       state.toss?.lastExchangeRate,
       state.externalIndicators,
+      state.toss?.exchangeHistory,
     ),
   );
   stock = state.stocks.find((s) => s.symbol === state.selected);
@@ -813,7 +821,11 @@ Array.from($('percent').children).forEach(
   (btn, i) =>
     (btn.onclick = () => {
       const n = Math.floor(maximum() * [0.1, 0.25, 0.5, 1][i]);
-      if (!n) return notify('선택한 비율로 주문 가능한 수량이 1주 미만입니다.');
+      if (!n) {
+        $('qty').value = '';
+        renderOrder();
+        return notify(isBuy ? '선택한 금액으로 1주를 살 수 없어요.' : '매도 가능한 주식이 없어요.');
+      }
       $('qty').value = n;
       renderOrder();
     }),
@@ -865,9 +877,11 @@ $('paper-account').onchange = async (event) => {
 };
 $('paper-form').onsubmit = async (event) => {
   event.preventDefault();
+  const fx = state.toss?.exchangeRate ?? state.toss?.lastExchangeRate;
+  if (!validRate(fx)) return notify('토스 환율을 받은 뒤 계좌를 만들 수 있어요.');
   const error = await action('toss-create', {
     name: $('paper-name').value,
-    initialUsd: $('paper-funds').value,
+    initialUsd: ($('paper-funds').valueAsNumber / fx).toFixed(2),
   });
   if (error) return notify(error);
   $('paper-form').reset();
@@ -927,7 +941,16 @@ function renderAccounts() {
     : '현재 시세 모드의 가상 계좌입니다.';
   const rows = accounts.map(({ id, name, cash }) => {
     const row = document.createElement('li');
-    row.textContent = name + (id === state.account.id ? ' · 선택됨' : '') + ' · ' + money(cash);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.disabled = !state.toss || id === state.account.id;
+    button.textContent =
+      name + (id === state.account.id ? ' · 선택됨' : '') + ' · ' + accountMoney(cash);
+    button.onclick = async () => {
+      const error = await action('toss-select', id);
+      if (error) notify(error);
+    };
+    row.append(button);
     return row;
   });
   const signature = JSON.stringify(rows.map((row) => row.textContent));
@@ -1296,10 +1319,34 @@ const tradeKoreaTime = new Intl.DateTimeFormat('en-GB', {
 });
 let detailPricesDaily = false;
 let detailTradeTimer;
+let detailTradeStream;
 function queueDetailTrades() {
   clearTimeout(detailTradeTimer);
+  detailTradeStream?.abort();
   const data = detailData;
   if (!data || detailPricesDaily || !state.toss?.live || document.hidden) return;
+  if (window.desk.streamTrades) {
+    detailTradeStream = new AbortController();
+    const signal = detailTradeStream.signal;
+    let delivered = false;
+    void window.desk
+      .streamTrades(
+        data,
+        (result) => {
+          if (signal.aborted || data !== detailData) return;
+          delivered = true;
+          data.tradesError = !Array.isArray(result);
+          if (!data.tradesError) data.trades = result;
+          renderPriceTable();
+        },
+        signal,
+      )
+      .finally(() => {
+        if (!signal.aborted && data === detailData && !detailPricesDaily && !document.hidden)
+          detailTradeTimer = setTimeout(queueDetailTrades, delivered ? 30000 : 60000);
+      });
+    return;
+  }
   if (data.tradesPending) return;
   data.tradesPending = true;
   void requestDetail(data, 'trades').then((result) => {
@@ -1495,7 +1542,11 @@ function renderPriceTable() {
       button.classList.toggle('active', isActive);
       button.setAttribute('aria-pressed', String(isActive));
     });
-  const bars = daily ? (detailData?.daily ?? []).slice(-51).reverse() : [];
+  const recentDaily = (detailData?.daily ?? []).slice(-51).reverse();
+  const bars = daily ? recentDaily : [];
+  const tradeDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: isDomestic ? 'Asia/Seoul' : 'America/New_York',
+  });
   const trades = daily || !state?.toss?.live ? [] : (detailData?.trades ?? []);
   const rows = daily ? bars.slice(0, 50) : trades;
   const empty = $('detail-price-empty');
@@ -1513,8 +1564,15 @@ function renderPriceTable() {
     'detail-price-rows',
     rows
       .map((item, index) => {
-        const previous = bars[index + 1]?.close;
-        const change = previous > 0 ? (item.close / previous - 1) * 100 : NaN;
+        const date = daily ? null : tradeDay.format(item.time);
+        const previous = daily
+          ? bars[index + 1]?.close
+          : recentDaily.find((bar) => tradeDay.format(bar.time) < date)?.close;
+        const tradePrice = daily ? item.close : item.price * 10000;
+        const change = previous > 0 ? (tradePrice / previous - 1) * 100 : NaN;
+        const dayVolume = daily
+          ? null
+          : recentDaily.find((bar) => tradeDay.format(bar.time) === date)?.volume;
         const quantity = (item.volume ?? NaN).toLocaleString('ko-KR', {
           maximumFractionDigits: 12,
         });
@@ -1523,8 +1581,8 @@ function renderPriceTable() {
           : [
               detailMoney(item.price * 10000),
               quantity,
-              '—',
-              '—',
+              rate(change) || '—',
+              dayVolume == null ? '—' : dayVolume.toLocaleString('ko-KR'),
               (isDomestic ? tradeKoreaTime : time).format(item.time),
             ];
         return (
@@ -1532,7 +1590,11 @@ function renderPriceTable() {
           values
             .map(
               (value, i) =>
-                '<td class="' + (daily && i === 1 ? tone(change) : '') + '">' + value + '</td>',
+                '<td class="' +
+                (i === (daily ? 1 : 2) ? tone(change) : '') +
+                '">' +
+                value +
+                '</td>',
             )
             .join('') +
           '</tr>'
@@ -1546,6 +1608,7 @@ function showDetail(value) {
   detailOpen = value;
   clearTimeout(detailTradeTimer);
   detailPricesDaily = false;
+  detailTradeStream?.abort();
   detailData = undefined;
   chartOffset = 0;
   chartAnchor = undefined;
@@ -1636,12 +1699,16 @@ function renderCurrency() {
   $('currency-usd').setAttribute('aria-pressed', String(!isWon));
   $('currency-krw').setAttribute('aria-pressed', String(isWon));
   $('fx-status').hidden = !isWon || validRate(exchangeRate);
-  $('display-basis').textContent =
-    isWon && validRate(exchangeRate) ? '토스 참고 환율로 원화 환산' : 'USD 기준';
+  $('display-basis').textContent = validRate(
+    state?.toss?.exchangeRate ?? state?.toss?.lastExchangeRate,
+  )
+    ? '토스 참고 환율로 원화 환산'
+    : '환율 대기';
 }
 function selectCurrency(value) {
   currency = value;
   localStorage.setItem('display-currency', currency);
+  document.dispatchEvent(new CustomEvent('display-currency', { detail: currency }));
   if (state) render(state);
   else renderCurrency();
 }

@@ -55,6 +55,7 @@ async function detailDailyCandles(source, symbol, currency, isCurrent) {
 }
 
 function createSession({ getAccount, commit, selected, active, publish }) {
+  const exchangeHistory = [];
   let clock,
     client,
     page,
@@ -325,6 +326,8 @@ function createSession({ getAccount, commit, selected, active, publish }) {
             until > Date.now()
           ) {
             fx = { rate, until };
+            exchangeHistory.push(rate);
+            if (exchangeHistory.length > 24) exchangeHistory.shift();
             nextFx = Math.max(Date.now() + 3000, until);
           }
         }),
@@ -445,7 +448,12 @@ function createSession({ getAccount, commit, selected, active, publish }) {
       sharesOutstanding = {};
       nextRankings = 0;
       fx = undefined;
+      exchangeHistory.length = 0;
       nextPrices = nextFx = 0;
+    },
+    tradeSocket(rejectedToken) {
+      if (!active() || !live || !client) throw Error('DATA_UNAVAILABLE');
+      return client.tradeSocket(rejectedToken);
     },
     refresh,
     refreshList,
@@ -497,6 +505,7 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         sharesOutstanding,
         exchangeRate: fx?.until > now ? fx.rate : null,
         lastExchangeRate: fx?.rate ?? null,
+        exchangeHistory,
       };
     },
     handlers: {

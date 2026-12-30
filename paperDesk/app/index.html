@@ -39,7 +39,7 @@
         <img src="assets/paperdesk-logo.png" alt="PISTA" width="114" height="24" />
       </div>
       <nav class="app-nav" aria-label="화면">
-        <button id="workspace-tab" aria-pressed="true">홈</button>
+        <button id="workspace-tab">홈</button>
         <button id="accounts-tab" aria-haspopup="dialog">내 계좌</button>
         <button id="preferences" aria-haspopup="dialog">설정</button>
       </nav>
@@ -548,7 +548,7 @@
           <p role="status"></p>
         </form>
       </div>
-      <div class="profile-card">
+      <div class="profile-card desktop-update">
         <h3>앱 업데이트</h3>
         <p id="update-status" role="status"></p>
         <button id="update-check" class="primary">업데이트 확인</button>
@@ -601,14 +601,14 @@
       <form id="paper-form">
         <label for="paper-name">계좌 이름</label
         ><input id="paper-name" required maxlength="40" placeholder="예: 장기 투자 연습" />
-        <label for="paper-funds">시작 금액 (USD)</label
+        <label for="paper-funds">시작 금액 (원)</label
         ><input
           id="paper-funds"
           type="number"
           min="0"
-          max="999999999.99"
-          step="0.01"
-          value="10000"
+          max="999999999999"
+          step="1"
+          value="10000000"
           required
         />
         <button class="primary">계좌 만들기</button>
