@@ -133,6 +133,7 @@
                 symbol: row.symbol,
                 price: money(convert(price, row.currency)),
                 nativePrice: price,
+                basePrice: type.startsWith('TOP_') ? NaN : numeric(row.price?.basePrice),
                 tradingAmount: numeric(row.tradingAmount),
                 change: percent(change),
                 marketCap: shares > 0 && price > 0 ? shares * price : NaN,
@@ -160,10 +161,11 @@
             name.title = value;
             const label = document.createElement('span');
             label.textContent = value;
-            if (row.symbol === '005930') {
+            {
               const image = document.createElement('img');
               image.className = 'ranking-logo';
-              image.src = 'icons/samsung.svg';
+              image.src =
+                row.symbol === '005930' ? 'icons/samsung.svg' : 'icons/security-placeholder.svg';
               image.alt = '';
               name.append(image);
             }

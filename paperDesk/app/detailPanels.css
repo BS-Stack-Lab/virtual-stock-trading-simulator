@@ -1,0 +1,174 @@
+.detail-panel-tabs,
+.detail-panel-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.detail-panel-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.detail-panel-tabs button,
+.detail-panel-add-menu summary,
+.detail-panel-add-menu button {
+  min-height: 30px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.detail-panel-tab:has([aria-pressed='true']) {
+  border-radius: 8px;
+  background: var(--fill-neutral-weak);
+}
+
+.detail-panel-tab button[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+.detail-panel-add-menu {
+  position: relative;
+  margin-left: 3px;
+  flex: none;
+}
+
+.detail-panel-add-menu summary {
+  display: grid;
+  min-width: 30px;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  font-size: 17px;
+}
+
+.detail-panel-add-menu > div {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  display: grid;
+  min-width: 116px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+
+.detail-panel-add-menu button {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.detail-panel-heading:has(.detail-panel-tabs) {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  gap: 5px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+#workspace.symbol-detail #detail-order-stack:has(.detail-account-heading) {
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+#workspace.symbol-detail #detail-order-stack > .detail-panel-heading,
+#workspace.symbol-detail #detail-order-stack :is(#ticket, #portfolio) {
+  border: 1px solid var(--line);
+  background: var(--grey50);
+}
+
+#workspace.symbol-detail #detail-order-stack > .detail-panel-heading {
+  flex: none;
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+}
+
+#workspace.symbol-detail #detail-order-stack #ticket {
+  flex: none;
+  border-radius: 0 0 16px 16px;
+}
+
+#workspace.symbol-detail #detail-order-stack #portfolio {
+  flex: 1;
+  min-height: 130px;
+  margin-top: 10px;
+  border-radius: 16px;
+  padding: 0;
+}
+
+#workspace.symbol-detail #portfolio .detail-account-heading {
+  flex: none;
+}
+
+#portfolio:not([data-detail-view]) :is(.detail-account-heading, .detail-average),
+#portfolio:is([data-detail-view='holdings'], [data-detail-view='completed']) > .row,
+#portfolio:is([data-detail-view='average'], [data-detail-view='closed']) > :is(.row, #records),
+#portfolio:not([data-detail-view='average']) .detail-average,
+#portfolio[data-detail-view='history'] #tabs button:first-child,
+#detail-order-stack[data-order-view='closed'] #ticket,
+#detail-quotes[data-book-view='closed'] .detail-quote-body,
+#detail-quotes:not([data-book-view='book-order']) .detail-book-order-hint,
+#detail-order-stack:not([data-order-view='quick']) .detail-quick-quantities,
+#detail-order-stack:not([data-order-view='conditional']) .detail-condition-hint {
+  display: none;
+}
+
+#portfolio #tabs button {
+  white-space: nowrap;
+}
+
+.detail-book-order-hint,
+.detail-condition-hint {
+  margin: 6px 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.detail-quick-quantities {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.detail-quick-quantities button {
+  flex: 1;
+  min-height: 32px;
+  border-radius: 8px;
+  background: var(--fill-neutral-weak);
+}
+
+.detail-average {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.detail-average label {
+  display: grid;
+  gap: 4px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.detail-average input {
+  width: 100%;
+  padding: 8px;
+  color: var(--ink);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: white;
+}
+
+.detail-average output {
+  font-weight: 600;
+  color: var(--ink);
+}

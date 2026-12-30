@@ -71,7 +71,8 @@ function createLocalWeb(snapshot, connectTrades) {
       return;
     }
     try {
-      if (method === 'GET' && url.startsWith('/api/trades-stream?')) {
+      const stream = method === 'GET' && /^\/api\/(trades|orderbook)-stream\?/.exec(url);
+      if (stream) {
         const { searchParams } = new URL(url, origin);
         const symbol = searchParams.get('symbol');
         const currency = searchParams.get('currency');
@@ -79,7 +80,12 @@ function createLocalWeb(snapshot, connectTrades) {
           response.writeHead(400).end();
           return;
         }
-        tradeRelay.subscribe(symbol, currency, response);
+        tradeRelay.subscribe(
+          symbol,
+          currency,
+          response,
+          stream[1] === 'trades' ? 'trade' : 'orderbook',
+        );
         return;
       }
       if (method === 'GET' && url === '/api/state') {

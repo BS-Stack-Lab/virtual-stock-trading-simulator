@@ -266,20 +266,54 @@ window.drawChart = function (
   stamp.textContent =
     axisDate.format(b.time) +
     (hasDateAxis ? '' : ' ' + hour.format(b.time) + (isDomestic ? ' KST' : ' ET'));
-  text.innerHTML = ['시', '고', '저', '종', '거래량']
-    .map(
-      (label, i) =>
-        label +
-        '<b>' +
-        (i === 4 ? b.volume.toLocaleString() : num([b.open, b.high, b.low, b.close][i])) +
-        '</b>',
-    )
-    .join('');
-  renderStudies(studiesRoot, studies, bars, offset, end, right, x, scale);
+  const percentChange = (value, reference) => {
+    if (!(reference > 0)) return '';
+    const change = 100 * (value / reference - 1);
+    return (change > 0 ? '+' : '') + change.toFixed(2) + '%';
+  };
+  const base = source[offset + (bars[index] ? index : bars.length - 1) - 1]?.close;
+  text.replaceChildren(
+    ...['시작', '고가', '저가', '종가'].map((label, i) => {
+      const item = document.createElement('span');
+      const value = [b.open, b.high, b.low, b.close][i];
+      item.textContent = label + ' ' + num(value) + ' ';
+      const change = percentChange(value, base);
+      if (change) {
+        const percentage = document.createElement('small');
+        percentage.className = value > base ? 'up' : value < base ? 'down' : '';
+        percentage.title = '이전 봉 종가 대비';
+        percentage.textContent = '(' + change + ')';
+        item.append(percentage);
+      }
+      return item;
+    }),
+  );
+  if (hasDateAxis && bars.length > 1) {
+    const high = bars.reduce((best, bar) => (bar.high > best.high ? bar : best));
+    const low = bars.reduce((best, bar) => (bar.low < best.low ? bar : best));
+    c.setLineDash([]);
+    for (const [bar, field, color] of [
+      [high, 'high', '#f04452'],
+      [low, 'low', '#3182f6'],
+    ]) {
+      const value = bar[field];
+      const change = percentChange(source.at(-1).close, value);
+      const label = num(value) + ' (' + change + ', ' + date.format(bar.time) + ')';
+      const width = c.measureText(label).width;
+      c.fillStyle = color;
+      c.textAlign = 'left';
+      c.fillText(
+        label,
+        Math.max(2, Math.min(right - width - 2, x(bars.indexOf(bar)) - width / 2)),
+        field === 'high' ? Math.max(11, y(value) - 9) : Math.min(h - 20, y(value) + 14),
+      );
+    }
+  }
+  renderStudies(studiesRoot, studies, bars, offset, end, right, x, scale, index);
   return { maxOffset, offset: scrollOffset };
 };
 
-function renderStudies(root, studies, bars, offset, end, width, x, scale) {
+function renderStudies(root, studies, bars, offset, end, width, x, scale, cursorIndex) {
   const desired = studies.map(({ key }) => key).join(',');
   if (root.dataset.studies !== desired) {
     root.dataset.studies = desired;
@@ -307,7 +341,8 @@ function renderStudies(root, studies, bars, offset, end, width, x, scale) {
     const canvas = root.children[index]?.querySelector('canvas');
     if (!canvas) return;
     const panelWidth = canvas.clientWidth;
-    const height = 74;
+    const height = key === 'volume' ? 128 : 74;
+    canvas.style.height = height + 'px';
     canvas.width = panelWidth * scale;
     canvas.height = height * scale;
     const ctx = canvas.getContext('2d');
@@ -326,11 +361,65 @@ function renderStudies(root, studies, bars, offset, end, width, x, scale) {
     const colors = ['#5364bb', '#e88312', '#179b69'];
     const drawX = (i) => (x(i) * panelWidth) / (width + 63);
     if (key === 'volume') {
+      const style = window.studyVolumeOptions ?? {
+        period: 20,
+        color: '#00a86b',
+        width: 1,
+        enabled: true,
+      };
+      const period = style.period;
+      const values = series[0];
+      let sum = 0;
+      const average = values
+        .map((volume, i) => {
+          sum += volume;
+          if (i >= period) sum -= values[i - period];
+          return i >= period - 1 ? sum / period : null;
+        })
+        .slice(offset, end);
+      const cursor = cursorIndex >= 0 && cursorIndex < bars.length ? cursorIndex : bars.length - 1;
+      const title = canvas.parentElement.querySelector('h3');
+      const amount = new Intl.NumberFormat('ko-KR', {
+        notation: 'compact',
+        maximumFractionDigits: 2,
+      });
+      title.textContent =
+        '거래량 (' +
+        period +
+        ') · ' +
+        amount.format(visible[0][cursor]) +
+        (style.enabled && Number.isFinite(average[cursor])
+          ? ' · 이동평균 ' + amount.format(average[cursor])
+          : '');
       visible[0].forEach((value, i) => {
         if (!Number.isFinite(value)) return;
         ctx.fillStyle = bars[i].close >= bars[i].open ? '#f0445280' : '#3182f680';
-        ctx.fillRect(drawX(i) - 2, y(value), 4, Math.max(0, height - 11 - y(value)));
+        const barWidth = Math.max(1, (drawX(1) - drawX(0)) * 0.72);
+        ctx.fillRect(
+          drawX(i) - barWidth / 2,
+          y(value),
+          barWidth,
+          Math.max(0, height - 11 - y(value)),
+        );
       });
+      if (style.enabled) {
+        ctx.beginPath();
+        ctx.strokeStyle = style.color;
+        ctx.lineWidth = style.width;
+        average.forEach((value, i) => {
+          if (value != null) ctx.lineTo(drawX(i), y(Math.min(max, value)));
+        });
+        ctx.stroke();
+      }
+      if (cursorIndex === cursor) {
+        ctx.beginPath();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = '#7c8ca2';
+        ctx.moveTo(drawX(cursor), 0);
+        ctx.lineTo(drawX(cursor), height);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     } else
       visible.forEach((line, index) => {
         ctx.beginPath();

@@ -495,6 +495,14 @@ function createSession({ getAccount, commit, selected, active, publish }) {
         status,
         live,
         canTrade,
+        orderBlockReason:
+          !canTrade && live
+            ? !session || now < session.open || eligible >= session.close
+              ? '정규장이 끝났거나 아직 열리지 않았어요.'
+              : domestic(selected()) && !(fx?.until > now)
+                ? '주문에 필요한 토스 환율을 기다리고 있어요.'
+                : '주문에 필요한 최신 확정 1분봉을 기다리고 있어요.'
+            : null,
         page: currentPage,
         quotes,
         rankings,
